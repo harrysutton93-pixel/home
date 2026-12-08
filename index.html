@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Home">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#efebe3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <title>Home</title>
+  <link rel="apple-touch-icon" href="home-icon.png">
+  <link rel="stylesheet" href="ipad.css">
+  <!-- iPad Home Screen app: the glance page (added 7 Dec 2026). Clock, weather, a satellite picture, TTC and Bike Share.
+       Everything is read straight from public services (Open-Meteo, NOAA, TTC, Bike Share Toronto): no token, no
+       Google script, and nothing from the Mac except this page. While it is on screen it asks the iPad not to sleep. -->
+  <style>
+    /* Upright iPad: two columns of cards. The two wrappers (.colL, .colR) only matter in landscape. */
+    .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "clock wx" "sat sat" "ttc ttc" "bikes bikes"; gap: 12px; }
+    .colL, .colR { display: contents; }
+    .clock { grid-area: clock; } .wx { grid-area: wx; } .sat { grid-area: sat; } .ttc { grid-area: ttc; } .bikes { grid-area: bikes; }
+    @media (max-width: 620px) { .grid { grid-template-columns: 1fr; grid-template-areas: "clock" "wx" "sat" "ttc" "bikes"; } }
+    /* Landscape iPad: the whole page fits the screen. Left: clock, weather, bikes. Right: the satellite picture
+       (it takes whatever height is left) over the TTC list. */
+    @media (min-width: 901px) {
+      .grid { display: flex; height: calc(100vh - 88px); height: calc(100dvh - 88px); min-height: 640px; }
+      .colL, .colR { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+      .colL { flex: 0.6; min-width: 330px; } .colR { flex: 1; }
+      .wx { flex: 1; overflow: hidden; } .sat { flex: 1; min-height: 0; }
+      .w-day:nth-child(n+3) { display: none; }
+      .clock .time { font-size: 58px; }
+      .w-day { padding: 3px 2px; }
+      .w-hours { margin-top: 10px; }
+    }
+
+    .clock .time { font-size: 76px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+    .clock .time span { font-size: 26px; font-weight: 700; color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+    .clock .date { font-size: 19px; font-weight: 600; color: var(--muted); margin-top: 6px; }
+
+    .w-now { display: flex; align-items: center; gap: 12px; }
+    .w-now svg { width: 64px; height: 64px; flex: none; }
+    .w-temp { font-size: 58px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+    .w-desc { font-size: 18px; font-weight: 700; }
+    .w-sub { font-size: 13px; color: var(--muted); }
+    .w-hours { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 12px; text-align: center; }
+    .w-hour { background: var(--bg); border-radius: 10px; padding: 6px 0 5px; font-size: 12px; color: var(--muted); }
+    .w-hour svg { width: 26px; height: 26px; display: block; margin: 2px auto; }
+    .w-hour b { display: block; font-size: 15px; color: var(--ink); }
+    .w-hour .pop { font-size: 11px; color: var(--accent); font-weight: 700; min-height: 14px; }
+    .w-days { margin-top: 10px; }
+    .w-day { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); padding: 4px 2px; }
+    .w-day + .w-day { border-top: 1px solid var(--line); }
+    .w-day .dn { width: 44px; font-weight: 700; color: var(--ink); }
+    .w-day svg { width: 24px; height: 24px; flex: none; }
+    .w-day .ds { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .w-day .pop { color: var(--accent); font-weight: 700; font-size: 12px; }
+    .w-day b { color: var(--ink); font-size: 15px; }
+    @media (max-width: 900px) and (min-width: 621px) { .w-day:nth-child(n+4) { display: none; } }
+    .w-extra { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .w-extra b { display: block; font-size: 15px; color: var(--ink); }
+    .aqi-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+    .w-bike { display: flex; align-items: center; gap: 8px; margin-top: 10px; border-radius: 12px; padding: 8px 12px; font-size: 14px; font-weight: 700; }
+    .w-bike svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .w-bike.yes { background: var(--ok-bg); color: var(--good); }
+    .w-bike.maybe { background: var(--draft-bg); color: var(--draft); }
+    .w-bike.no { background: var(--sub-bg); color: var(--sub); }
+
+    .sat { display: flex; flex-direction: column; }
+    .sat-box { position: relative; flex: 1; min-height: 200px; border-radius: 12px; overflow: hidden; background: #14141a; cursor: pointer; }
+    @media (max-width: 900px) { .sat-box { flex: none; aspect-ratio: 2 / 1; min-height: 0; } }
+    .sat-pan { position: absolute; }
+    .sat-pan img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+    .sat-pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; background: #ff4d4d; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35); }
+    .sat-tag { position: absolute; left: 10px; bottom: 9px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, 0.5); border-radius: 999px; padding: 4px 10px; }
+    .sat-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #bbb; font-size: 14px; }
+    .credit { font-size: 11px; color: var(--faint); margin-top: 6px; }
+
+    .stop + .stop, #ttcAlerts { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+    .ttc-row { display: flex; align-items: center; gap: 10px; }
+    .badge { flex: none; min-width: 44px; text-align: center; background: #da251d; color: #fff; font-weight: 800; font-size: 15px; border-radius: 8px; padding: 4px 8px; }
+    .badge.l1 { background: #f8c300; color: #111; }
+    .ttc-stop b { display: block; font-size: 15px; }
+    .ttc-stop span { font-size: 12px; color: var(--muted); }
+    .line { display: flex; align-items: center; gap: 9px; padding: 5px 0; }
+    .line + .line { border-top: 1px solid var(--line); }
+    .line .badge { min-width: 42px; font-size: 14px; padding: 4px 6px; }
+    .line .to { flex: 1; min-width: 0; }
+    .line .to b, .line .to span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .line .to b { font-size: 14px; }
+    .line .to span { font-size: 11px; color: var(--muted); }
+    /* Phone: buses and bikes first, then the weather and the picture; no clock (the phone has one). */
+    .phone .grid { display: grid; grid-template-columns: 1fr; grid-template-areas: "ttc" "bikes" "wx" "sat"; height: auto; min-height: 0; }
+    .phone .colL, .phone .colR { display: contents; }
+    .phone .wx { overflow: visible; }
+    .phone .clock { display: none; }
+    .phone .top h1 { font-size: 20px; }
+    .phone .nav a { padding: 6px 8px; font-size: 12px; }
+    .phone .sat-box { flex: none; aspect-ratio: 640 / 490; min-height: 0; }
+    .phone .w-day:nth-child(n+4) { display: flex; }
+    .phone .clock .time { font-size: 76px; }
+    .mins { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .mins b { font-size: 20px; font-weight: 800; color: var(--accent); }
+    .mins span { font-size: 14px; font-weight: 700; margin-left: 7px; }
+    .mins i { font-style: normal; font-size: 11px; color: var(--muted); margin-left: 4px; }
+    .arrivals { display: flex; gap: 6px; margin-top: 8px; }
+    .arr { flex: 1; max-width: 76px; background: var(--bg); border-radius: 10px; text-align: center; padding: 5px 0; }
+    .arr b { display: block; font-size: 22px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .arr span { font-size: 11px; color: var(--muted); }
+    .arr:first-child b { color: var(--accent); }
+    .alert { font-size: 13px; line-height: 1.3; margin-top: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .alert.minor { color: var(--muted); margin-top: 2px; font-size: 12px; }
+    .okline { font-size: 14px; font-weight: 600; color: var(--good); margin-top: 2px; }
+
+    .bk { display: flex; align-items: center; gap: 8px; padding: 5px 2px; }
+    .bk + .bk { border-top: 1px solid var(--line); }
+    .bk-name { flex: 1; min-width: 0; }
+    .bk-name b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bk-name span { font-size: 12px; color: var(--muted); }
+    .bk-n { flex: none; width: 52px; text-align: center; }
+    .bk-n b { display: block; font-size: 22px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .bk-n span { font-size: 11px; color: var(--muted); }
+    .bk-n.zero b { color: var(--bad); }
+    .where { font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--accent); background: var(--bg); border-radius: 999px; padding: 4px 10px; }
+    .stale { font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--faint); }
+    .awake { cursor: pointer; }
+    .awake.off { color: var(--warn); }
+    .awake.off i { background: var(--warn); }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h1>Home</h1>
+    <div class="grow"></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="sync awake" id="awake"></div>
+  </div>
+
+  <div class="grid">
+   <div class="colL">
+    <section class="card clock">
+      <div class="time"><b id="hm">--:--</b><span id="ampm"></span></div>
+      <div class="date" id="date"></div>
+    </section>
+
+    <section class="card wx" id="weather"><div class="empty">Loading weather…</div></section>
+
+    <section class="card bikes">
+      <h2>Bike Share <span class="stale" id="bikeTime"></span><span class="grow"></span><button class="where" id="bikeWhere"></button></h2>
+      <div id="bikes"><div class="empty">Loading…</div></div>
+    </section>
+   </div>
+   <div class="colR">
+    <section class="card sat">
+      <h2>Satellite <span class="stale" id="satTime"></span><span class="grow"></span><button class="where" id="satZoom">Wider view</button></h2>
+      <div class="sat-box" id="satBox">
+        <div class="sat-pan" id="satPan"><img id="satImg" alt="Satellite picture of the Great Lakes"><div class="sat-pin" id="satPin" title="Toronto"></div></div>
+        <div class="sat-msg" id="satMsg">Loading the satellite picture…</div>
+        <div class="sat-tag"><span style="color:#ff4d4d">●</span> Toronto</div>
+      </div>
+      <div class="credit">GOES-19 GeoColor · NOAA / NESDIS / STAR · a new picture about every 5 minutes · tap to zoom</div>
+    </section>
+
+    <section class="card ttc">
+      <h2>TTC <span class="stale" id="ttcTime"></span><span class="grow"></span><button class="where" id="ttcWhere"></button></h2>
+      <div id="ttcStops"><div class="empty">Finding the nearest stops…</div></div>
+      <div class="stop" id="ttcAlerts"></div>
+    </section>
+   </div>
+
+  </div>
+
+  <script>window.HOME_PUBLIC = true;</script>
+  <script src="ipad.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var I = window.IPAD, $ = I.$, h = I.h, clear = I.clear;
+
+    // ---------- settings ----------
+    // On a phone the page is the "what is near me" view: buses and bikes first, more of them, the position
+    // re-read every minute, and the screen is left to sleep as usual.
+    var PHONE = Math.min(screen.width, screen.height) < 600 || /[?&]phone\b/.test(location.search); // ?phone forces it (for testing on the Mac)
+    if (PHONE) document.documentElement.classList.add('phone');
+    var C = {
+      lat: 43.6573, lon: -79.3876, place: 'SickKids',   // weather, and the default spot for Bike Share
+      ttcLines: PHONE ? 10 : 5,   // how many route directions to show (nearest first, each at its nearest stop)
+      ttcRadius: 700,             // metres: ignore stops farther than this
+      bikeStations: PHONE ? 4 : 2, // how many of the nearest Bike Share stations
+      alertRoutes: ['1', '506'],
+    };
+
+    // The public copy (built by tools/publish_home.py) has no page switcher and no TTC alerts row:
+    // those are the only two things that need the Mac.
+    var PUBLIC = window.HOME_PUBLIC === true;
+    if (PUBLIC) { $('nav').hidden = true; $('ttcAlerts').hidden = true; }
+    else I.nav($('nav'), 'home.html');
+
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function svg(markup) { var d = document.createElement('div'); d.innerHTML = markup; return d.firstChild; }
+    function hhmm(d) { return (d.getHours() % 12 || 12) + ':' + pad(d.getMinutes()) + (d.getHours() < 12 ? ' am' : ' pm'); }
+    function getJSON(url, ms) {
+      var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, ms || 20000);
+      return fetch(url, { signal: ctl.signal, cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .finally(function () { clearTimeout(t); });
+    }
+    // Run now, then on a timer, but only while the page is showing; catch up when it comes back to the front.
+    var jobs = [];
+    function every(fn, ms) { var j = { fn: fn, ms: ms, at: 0 }; jobs.push(j); run(j); }
+    function run(j) { j.at = Date.now(); try { j.fn(); } catch (e) { console.warn(e); } }
+    setInterval(function () { if (!document.hidden) jobs.forEach(function (j) { if (Date.now() - j.at >= j.ms) run(j); }); }, 5000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) jobs.forEach(function (j) { if (Date.now() - j.at >= j.ms) run(j); });
+    });
+
+    // ---------- keep the screen on while this page is showing ----------
+    var lock = null;
+    function awakeLabel(on, why) {
+      var el = clear($('awake'));
+      el.className = 'sync awake' + (on ? '' : ' off');
+      el.appendChild(h('i'));
+      el.appendChild(document.createTextNode(on ? 'Screen stays on' : (why || 'Screen can sleep · tap')));
+    }
+    function stayAwake() {
+      if (!('wakeLock' in navigator)) { awakeLabel(false, 'Screen can sleep (set Auto-Lock to Never)'); return; }
+      if (lock || document.hidden) return;
+      navigator.wakeLock.request('screen').then(function (l) {
+        lock = l;
+        awakeLabel(true);
+        l.addEventListener('release', function () { lock = null; awakeLabel(false); if (!document.hidden) setTimeout(stayAwake, 1000); });
+      }, function () { awakeLabel(false); });
+    }
+    if (PHONE) $('awake').hidden = true;
+    else {
+      awakeLabel(false);
+      stayAwake();
+      document.addEventListener('visibilitychange', stayAwake);
+      window.addEventListener('pageshow', stayAwake);
+      document.addEventListener('click', stayAwake);
+      setInterval(stayAwake, 60000);
+    }
+
+    // ---------- clock ----------
+    var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    function tick() {
+      var d = new Date();
+      $('hm').textContent = (d.getHours() % 12 || 12) + ':' + pad(d.getMinutes());
+      $('ampm').textContent = d.getHours() < 12 ? 'am' : 'pm';
+      $('date').textContent = DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+    }
+    tick();
+    setInterval(tick, 5000);
+
+    // ---------- weather, sunrise/sunset, air quality (Open-Meteo, no key) ----------
+    var ICON = {
+      sun: '<svg viewBox="0 0 48 48" fill="none" stroke="#f2a20c" stroke-width="3.2" stroke-linecap="round"><circle cx="24" cy="24" r="8.5" fill="#ffc83d"/><path d="M24 4v5M24 39v5M4 24h5M39 24h5M9.9 9.9l3.5 3.5M34.6 34.6l3.5 3.5M9.9 38.1l3.5-3.5M34.6 13.4l3.5-3.5"/></svg>',
+      moon: '<svg viewBox="0 0 48 48"><path d="M30 8a16 16 0 1 0 10 27A14 14 0 0 1 30 8z" fill="#c9c3e8"/></svg>',
+      cloud: '<svg viewBox="0 0 48 48"><path d="M14 36h21a8 8 0 0 0 1-15.9A11 11 0 0 0 15 18.5 9 9 0 0 0 14 36z" fill="#b8bec7"/></svg>',
+      partly: '<svg viewBox="0 0 48 48"><circle cx="17" cy="17" r="8" fill="#ffc83d"/><path d="M17 4v3M4 17h3M7.8 7.8l2.1 2.1M26.2 7.8l-2.1 2.1" stroke="#f2a20c" stroke-width="3" stroke-linecap="round"/><path d="M17 39h19a7 7 0 0 0 .9-13.9A10 10 0 0 0 18 23.2 8 8 0 0 0 17 39z" fill="#b8bec7"/></svg>',
+      rain: '<svg viewBox="0 0 48 48"><path d="M13 29h22a7.5 7.5 0 0 0 1-14.9A10.5 10.5 0 0 0 15.6 12 8.5 8.5 0 0 0 13 29z" fill="#9aa3ae"/><path d="M17 34l-2 6M25 34l-2 6M33 34l-2 6" stroke="#2f7de1" stroke-width="3" stroke-linecap="round"/></svg>',
+      snow: '<svg viewBox="0 0 48 48"><path d="M13 29h22a7.5 7.5 0 0 0 1-14.9A10.5 10.5 0 0 0 15.6 12 8.5 8.5 0 0 0 13 29z" fill="#b8bec7"/><g fill="#6aa7e8"><circle cx="16" cy="36" r="2.4"/><circle cx="24" cy="40" r="2.4"/><circle cx="32" cy="36" r="2.4"/></g></svg>',
+      storm: '<svg viewBox="0 0 48 48"><path d="M13 27h22a7.5 7.5 0 0 0 1-14.9A10.5 10.5 0 0 0 15.6 10 8.5 8.5 0 0 0 13 27z" fill="#7d8692"/><path d="M25 27l-6 10h6l-3 8 9-12h-6l3-6z" fill="#f2a20c"/></svg>',
+      fog: '<svg viewBox="0 0 48 48" stroke="#9aa3ae" stroke-width="3.4" stroke-linecap="round"><path d="M8 18h32M12 25h26M8 32h30M14 39h20"/></svg>',
+    };
+    function wmo(code, isDay) {
+      if (code === 0) return [isDay ? 'sun' : 'moon', 'Clear'];
+      if (code === 1) return [isDay ? 'sun' : 'moon', 'Mainly clear'];
+      if (code === 2) return ['partly', 'Partly cloudy'];
+      if (code === 3) return ['cloud', 'Overcast'];
+      if (code === 45 || code === 48) return ['fog', 'Fog'];
+      if (code >= 51 && code <= 57) return ['rain', 'Drizzle'];
+      if (code >= 61 && code <= 67) return ['rain', code >= 65 ? 'Heavy rain' : 'Rain'];
+      if (code >= 71 && code <= 77) return ['snow', 'Snow'];
+      if (code >= 80 && code <= 82) return ['rain', 'Showers'];
+      if (code === 85 || code === 86) return ['snow', 'Snow showers'];
+      if (code >= 95) return ['storm', 'Thunderstorm'];
+      return ['cloud', '—'];
+    }
+    function aqiBand(v) {
+      if (v == null) return ['—', '#999'];
+      if (v <= 50) return ['Good', '#1f9d55'];
+      if (v <= 100) return ['Moderate', '#e8a317'];
+      if (v <= 150) return ['Unhealthy (sensitive)', '#f76707'];
+      if (v <= 200) return ['Unhealthy', '#d64545'];
+      return ['Very unhealthy', '#862e9c'];
+    }
+
+    var wx = I.recall('home.wx'), air = I.recall('home.air'), wxTried = false;
+    function loadWeather() {
+      var base = 'latitude=' + C.lat + '&longitude=' + C.lon + '&timezone=America%2FToronto';
+      getJSON('https://api.open-meteo.com/v1/forecast?' + base +
+        '&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m' +
+        '&hourly=temperature_2m,weather_code,precipitation_probability,precipitation,is_day,wind_gusts_10m' +
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max&forecast_days=6')
+        .then(function (w) { w.at = Date.now(); wx = w; I.keep('home.wx', w); renderWeather(); }, function () { wxTried = true; renderWeather(); });
+      getJSON('https://air-quality-api.open-meteo.com/v1/air-quality?' + base + '&current=us_aqi')
+        .then(function (a) { air = a.current; I.keep('home.air', air); renderWeather(); }, function () {});
+    }
+    function renderWeather() {
+      var el = clear($('weather')), w = wx;
+      if (!w) { el.appendChild(h('div', wxTried ? 'err' : 'empty', wxTried ? 'Weather unavailable' : 'Loading weather…')); return; }
+      var cur = w.current, d = w.daily, k = wmo(cur.weather_code, cur.is_day);
+      el.appendChild(h('div', 'w-now', null,
+        svg(ICON[k[0]]),
+        h('div', 'w-temp', Math.round(cur.temperature_2m) + '°'),
+        h('div', null, null,
+          h('div', 'w-desc', k[1]),
+          h('div', 'w-sub', 'Feels ' + Math.round(cur.apparent_temperature) + '° · H ' + Math.round(d.temperature_2m_max[0]) +
+            '° L ' + Math.round(d.temperature_2m_min[0]) + '°'),
+          h('div', 'w-sub', 'Rain/snow ' + (d.precipitation_probability_max[0] || 0) + '% · wind ' + Math.round(cur.wind_speed_10m) + ' km/h'))));
+
+      var bike = bikeVerdict(w);
+      if (bike) el.appendChild(h('div', 'w-bike ' + bike.kind, null, svg(BIKE_ICON), h('span', null, bike.text)));
+      var hours = h('div', 'w-hours'), now = Date.now(), shown = 0;
+      for (var i = 0; i < w.hourly.time.length && shown < 6; i++) {
+        var t = new Date(w.hourly.time[i]);
+        if (t.getTime() < now) continue;
+        var hk = wmo(w.hourly.weather_code[i], w.hourly.is_day[i]), pop = w.hourly.precipitation_probability[i];
+        hours.appendChild(h('div', 'w-hour', null,
+          h('div', null, (t.getHours() % 12 || 12) + (t.getHours() < 12 ? 'a' : 'p')),
+          svg(ICON[hk[0]]),
+          h('b', null, Math.round(w.hourly.temperature_2m[i]) + '°'),
+          h('div', 'pop', pop >= 20 ? pop + '%' : '')));
+        shown++;
+      }
+      el.appendChild(hours);
+
+      var days = h('div', 'w-days');
+      for (var j = 1; j < d.time.length && j <= 5; j++) {
+        var dd = new Date(d.time[j] + 'T12:00:00'), dk = wmo(d.weather_code[j], 1), dp = d.precipitation_probability_max[j] || 0;
+        days.appendChild(h('div', 'w-day', null,
+          h('div', 'dn', DAYS[dd.getDay()].slice(0, 3)),
+          svg(ICON[dk[0]]),
+          h('div', 'ds', dk[1]),
+          h('div', 'pop', dp >= 20 ? dp + '%' : ''),
+          h('div', null, null, h('b', null, Math.round(d.temperature_2m_max[j]) + '°'), document.createTextNode(' ' + Math.round(d.temperature_2m_min[j]) + '°'))));
+      }
+      el.appendChild(days);
+
+      var band = aqiBand(air && air.us_aqi), aq = h('b'), dot = h('span', 'aqi-dot');
+      dot.style.background = band[1];
+      aq.appendChild(dot);
+      aq.appendChild(document.createTextNode(air ? air.us_aqi + ' ' + band[0] : '—'));
+      el.appendChild(h('div', 'w-extra', null,
+        h('div', null, null, h('div', null, 'Sunrise'), h('b', null, hhmm(new Date(d.sunrise[0])))),
+        h('div', null, null, h('div', null, 'Sunset'), h('b', null, hhmm(new Date(d.sunset[0])))),
+        h('div', null, null, h('div', null, 'Air quality'), aq)));
+      if (Date.now() - (w.at || 0) > 90 * 60000) el.appendChild(h('div', 'err', 'Weather last read ' + hhmm(new Date(w.at || 0))));
+    }
+    // Bike or not: the ride home at 5 pm (or the ride in at 8 am once the evening is over). Same rule as the frame.
+    var BIKE_ICON = '<svg viewBox="0 0 24 24"><circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="M6 16l4-8h5l3 8M10 8l2 8h-6"/></svg>';
+    function bikeVerdict(w) {
+      var now = new Date(), t = new Date(now), when;
+      if (now.getHours() < 17) { t.setHours(17, 0, 0, 0); when = 'at 5 pm'; }
+      else if (now.getHours() < 20) { t.setMinutes(0, 0, 0); when = 'now'; }
+      else { t.setDate(t.getDate() + 1); t.setHours(8, 0, 0, 0); when = '8 am tomorrow'; }
+      var hr = w.hourly;
+      var i = hr.time.indexOf(t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate()) + 'T' + pad(t.getHours()) + ':00');
+      if (i < 0) return null;
+      var pop = Math.max(hr.precipitation_probability[i] || 0, hr.precipitation_probability[i + 1] || 0);
+      var mm = Math.max(hr.precipitation[i] || 0, hr.precipitation[i + 1] || 0);
+      var temp = Math.round(hr.temperature_2m[i]), gust = Math.round(hr.wind_gusts_10m ? hr.wind_gusts_10m[i] : 0);
+      var code = hr.weather_code[i], snow = (code >= 71 && code <= 77) || code === 85 || code === 86, storm = code >= 95;
+      if (snow || storm || temp <= -8 || pop >= 60 || mm >= 1 || gust >= 55) {
+        var why = snow ? 'snow' : storm ? 'thunderstorms' : temp <= -8 ? temp + '°' : gust >= 55 ? 'gusts ' + gust + ' km/h' : pop + '% rain';
+        return { kind: 'no', text: 'Leave the bike · ' + why + ' ' + when };
+      }
+      if (pop >= 30 || gust >= 40 || temp <= 2) {
+        var maybe = pop >= 30 ? pop + '% rain' : gust >= 40 ? 'gusty, ' + gust + ' km/h' : 'cold, ' + temp + '°';
+        return { kind: 'maybe', text: 'Bike, but pack a layer · ' + maybe + ' ' + when };
+      }
+      return { kind: 'yes', text: 'Good bike day · dry, ' + temp + '° ' + when };
+    }
+
+    // ---------- satellite: NOAA GOES-19 GeoColor, Great Lakes sector (a plain picture, redrawn about every 5 min) ----------
+    // The picture is 1200 x 1200. Close view = the part around Lake Ontario; wide view = the whole picture.
+    var SAT = 'https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/cgl/GEOCOLOR/1200x1200.jpg';
+    var TORONTO = { x: 915, y: 392 }, CLOSE = { w: 640, h: 490 };
+    var wide = I.recall('home.satWide') === true;
+    function layoutSat() {
+      var box = $('satBox'), bw = box.clientWidth, bh = box.clientHeight, pan = $('satPan');
+      if (!bw || !bh) return;
+      // Scale so the chosen region covers the card, centred on Toronto (close) or on the picture (wide), kept inside the picture.
+      var rw = wide ? 1200 : CLOSE.w, rh = wide ? 1200 : CLOSE.h;
+      var s = Math.max(bw / rw, bh / rh), size = 1200 * s;
+      var cx = wide ? 600 : TORONTO.x, cy = wide ? 600 : TORONTO.y;
+      var left = Math.min(0, Math.max(bw - size, bw / 2 - cx * s)), top = Math.min(0, Math.max(bh - size, bh / 2 - cy * s));
+      pan.style.width = pan.style.height = size + 'px';
+      pan.style.left = left + 'px';
+      pan.style.top = top + 'px';
+      $('satPin').style.left = (TORONTO.x * s) + 'px';
+      $('satPin').style.top = (TORONTO.y * s) + 'px';
+      $('satZoom').textContent = wide ? 'Closer view' : 'Wider view';
+    }
+    function loadSat() {
+      var img = new Image(), url = SAT + '?t=' + Math.floor(Date.now() / 300000);
+      img.onload = function () {
+        $('satImg').src = url;
+        $('satMsg').hidden = true;
+        layoutSat();
+        // When the picture was made, from the file's own date (the page has no other way to read it).
+        fetch(url, { method: 'HEAD' }).then(function (r) {
+          var lm = r.headers.get('Last-Modified');
+          $('satTime').textContent = lm ? '· ' + hhmm(new Date(lm)) : '';
+        }).catch(function () { $('satTime').textContent = ''; });
+      };
+      img.onerror = function () {
+        if (!$('satImg').src) { $('satMsg').hidden = false; $('satMsg').textContent = 'Satellite picture unavailable'; }
+        else $('satTime').textContent = '· not refreshed';
+      };
+      img.src = url;
+    }
+    function toggleSat(e) { e.stopPropagation(); wide = !wide; I.keep('home.satWide', wide); layoutSat(); }
+    $('satBox').addEventListener('click', toggleSat);
+    $('satZoom').addEventListener('click', toggleSat);
+    window.addEventListener('resize', layoutSat);
+
+    // ---------- where the iPad is: shared by the TTC and Bike Share cards ----------
+    // "Near me" asks the iPad for its position (kept only in this page's memory, never saved or sent anywhere);
+    // if the iPad says no, or "Near SickKids" is chosen, both cards use SickKids.
+    var nearMe = I.recall('home.nearMe') !== false, here = null, locating = false;
+    function spot() { return nearMe && here ? here : C; }
+    function metres(a, b) {
+      var R = 6371000, p = Math.PI / 180, dLat = (b.lat - a.lat) * p, dLon = (b.lon - a.lon) * p;
+      var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * p) * Math.cos(b.lat * p) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return 2 * R * Math.asin(Math.sqrt(x));
+    }
+    function whereLabel() {
+      var t = nearMe ? (here ? 'Near me' : locating ? 'Finding you…' : 'Near me') : 'Near ' + C.place;
+      $('bikeWhere').textContent = t;
+      $('ttcWhere').textContent = t;
+    }
+    function moved() { pickStops(); loadTtc(); loadBikes(); whereLabel(); }
+    function locate() {
+      if (!nearMe) return;
+      if (!navigator.geolocation) { nearMe = false; I.keep('home.nearMe', false); moved(); return; }
+      locating = true; whereLabel();
+      navigator.geolocation.getCurrentPosition(function (p) {
+        locating = false;
+        var now = { lat: p.coords.latitude, lon: p.coords.longitude };
+        // Ignore small jitter, so the cards do not reshuffle while the iPad sits on a desk.
+        if (here && metres(here, now) < (PHONE ? 30 : 60)) { whereLabel(); return; }
+        here = now;
+        moved();
+      }, function () {
+        locating = false;
+        if (!here) {
+          nearMe = false; I.keep('home.nearMe', false);
+          I.toast('The iPad did not give its location. Showing the stops near ' + C.place + '.');
+          moved();
+        } else whereLabel();
+      }, { maximumAge: PHONE ? 20000 : 2 * 60000, timeout: 20000, enableHighAccuracy: PHONE });
+    }
+    function toggleWhere(e) {
+      e.stopPropagation();
+      nearMe = !nearMe; here = null;
+      I.keep('home.nearMe', nearMe);
+      moved();
+      locate();
+    }
+    $('bikeWhere').addEventListener('click', toggleWhere);
+    $('ttcWhere').addEventListener('click', toggleWhere);
+
+    // ---------- TTC: for every route and direction nearby, its nearest stop and the next arrivals ----------
+    // The stop list (ttc-stops.json) is built on the Mac by tools/ttc_stops.py. Buses and streetcars only:
+    // the TTC's arrival feed has no subway.
+    var allStops = null, lines = [], arrivals = {}, stopsErr = '';
+    var DIRS = { N: 'North', S: 'South', E: 'East', W: 'West' };
+    function arr(x) { return x == null ? [] : Array.isArray(x) ? x : [x]; }
+    function loadStopList() {
+      return fetch('ttc-stops.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) { allStops = d.stops; stopsErr = ''; pickStops(); loadTtc(); },
+          function () { stopsErr = "The list of stops could not be loaded"; renderTtc(); });
+    }
+    function pickStops() {
+      if (!allStops) return;
+      var from = spot(), best = {};
+      allStops.forEach(function (s) {
+        // Quick box test first (about 1 km), then the real distance.
+        if (Math.abs(s[2] - from.lat) > 0.01 || Math.abs(s[3] - from.lon) > 0.014) return;
+        var m = metres(from, { lat: s[2], lon: s[3] });
+        if (m > C.ttcRadius) return;
+        s[4].forEach(function (rd) { if (!best[rd] || m < best[rd].m) best[rd] = { key: rd, id: s[0], name: s[1], m: m }; });
+      });
+      // The nearest route directions; a few spare, because some (night routes by day) will have nothing predicted.
+      lines = Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) { return a.m - b.m; }).slice(0, C.ttcLines + 8);
+    }
+    function loadTtc() {
+      if (!allStops) { if (!stopsErr || !loadTtc.asked || Date.now() - loadTtc.asked > 60000) { loadTtc.asked = Date.now(); loadStopList(); } return; }
+      var ids = [];
+      lines.forEach(function (l) { if (ids.indexOf(l.id) < 0) ids.push(l.id); });
+      Promise.all(ids.map(function (id) {
+        return getJSON('https://retro.umoiq.com/service/publicJSONFeed?command=predictions&a=ttc&stopId=' + encodeURIComponent(id), 15000)
+          .then(function (p) {
+            var by = {}; // "506:W" -> { to, mins }
+            arr(p.predictions).forEach(function (pr) {
+              arr(pr.direction).forEach(function (d) {
+                var title = String(d.title || ''), key = pr.routeTag + ':' + title.charAt(0).toUpperCase();
+                var e = by[key] || (by[key] = { to: title.replace(/^.*?towards\s+/i, ''), mins: [] });
+                arr(d.prediction).forEach(function (x) { e.mins.push(+x.minutes); });
+              });
+            });
+            Object.keys(by).forEach(function (k) { by[k].mins.sort(function (a, b) { return a - b; }); });
+            arrivals[id] = { by: by, at: Date.now() };
+          }, function () { arrivals[id] = { by: null, at: Date.now() }; });
+      })).then(renderTtc);
+    }
+    function renderTtc() {
+      var el = clear($('ttcStops')), newest = 0, shown = 0, waiting = 0, failed = 0;
+      if (!allStops) { el.appendChild(h('div', stopsErr ? 'err' : 'empty', stopsErr || 'Finding the nearest stops…')); return; }
+      lines.forEach(function (l) {
+        var a = arrivals[l.id];
+        if (!a) { waiting++; return; }
+        if (!a.by) { failed++; return; }
+        newest = Math.max(newest, a.at);
+        var p = a.by[l.key];
+        if (!p || !p.mins.length || shown >= C.ttcLines) return;
+        shown++;
+        var rd = l.key.split(':'), mins = h('div', 'mins');
+        p.mins.slice(0, 3).forEach(function (m, k) { mins.appendChild(h(k ? 'span' : 'b', null, m === 0 ? 'Now' : String(m))); });
+        mins.appendChild(h('i', null, 'min'));
+        el.appendChild(h('div', 'line', null, h('div', 'badge', rd[0]),
+          h('div', 'to', null, h('b', null, (DIRS[rd[1]] || rd[1]) + ' · to ' + p.to), h('span', null, Math.round(l.m / 10) * 10 + ' m · ' + l.name)),
+          mins));
+      });
+      if (!shown) {
+        el.appendChild(h('div', failed ? 'err' : 'empty', waiting ? 'Loading arrivals…' : failed ? 'Arrivals unavailable' :
+          lines.length ? 'Nothing predicted at the stops nearby right now' : 'No TTC stops within ' + C.ttcRadius + ' m'));
+      }
+      $('ttcTime').textContent = newest ? '· ' + hhmm(new Date(newest)) : '';
+    }
+    function loadAlerts() {
+      // Through the Mac (ipad_server.py /api/ttc-alerts): the TTC address does not let a web page read it directly.
+      getJSON('/api/ttc-alerts', 25000).then(function (d) {
+        if (!d || d.error) throw new Error('alerts');
+        var el = clear($('ttcAlerts')), mine = (d.routes || []).filter(function (a) { return C.alertRoutes.indexOf(String(a.route)) >= 0; });
+        var slow = mine.filter(function (a) { return /reduced speed/i.test(a.effectDesc || ''); });
+        var real = mine.filter(function (a) { return slow.indexOf(a) < 0; });
+        // One compact row: the first alert, then how many more and how many slow zones.
+        var txt = h('div', 'to', null, real.length ? h('div', 'alert', real[0].headerText || real[0].title || '') : h('div', 'okline', 'Line 1 and the 506: no disruptions reported'));
+        var more = [];
+        if (real.length > 1) more.push('+ ' + (real.length - 1) + ' more on ttc.ca');
+        if (slow.length) more.push(slow.length + ' slow zone' + (slow.length > 1 ? 's' : '') + ' on Line 1');
+        if (more.length) txt.appendChild(h('div', 'alert minor', more.join(' · ')));
+        el.appendChild(h('div', 'line', null, h('div', 'badge l1', '1'), txt));
+      }, function () {
+        var el = clear($('ttcAlerts'));
+        el.appendChild(h('div', 'err', "Service alerts need the Mac, which can't be reached"));
+      });
+    }
+
+    // ---------- Bike Share Toronto (public GBFS feed): the nearest stations ----------
+    var GBFS = 'https://tor.publicbikesystem.net/customer/gbfs/v2/en/';
+    var stations = null, statusAt = 0, bikeErr = '';
+    function stationList() {
+      // Station names and positions change rarely: keep them a day.
+      var c = I.recall('home.bikeInfo');
+      if (c && Date.now() - c.at < 24 * 3600000) return Promise.resolve(c.list);
+      return getJSON(GBFS + 'station_information').then(function (d) {
+        var list = d.data.stations.map(function (s) { return { id: s.station_id, name: s.name, lat: s.lat, lon: s.lon }; });
+        I.keep('home.bikeInfo', { at: Date.now(), list: list });
+        return list;
+      }, function (e) { if (c) return c.list; throw e; });
+    }
+    function loadBikes() {
+      var from = spot();
+      Promise.all([stationList(), getJSON(GBFS + 'station_status')]).then(function (r) {
+        var st = {};
+        r[1].data.stations.forEach(function (s) { st[s.station_id] = s; });
+        stations = r[0].map(function (n) { return { n: n, m: metres(from, n), s: st[n.id] }; })
+          .filter(function (x) { return x.s && x.s.status !== 'END_OF_LIFE'; })
+          .sort(function (a, b) { return a.m - b.m; }).slice(0, C.bikeStations);
+        statusAt = Date.now();
+        bikeErr = '';
+        renderBikes();
+      }, function () { bikeErr = 'Bike Share unavailable'; renderBikes(); });
+    }
+    function renderBikes() {
+      var el = clear($('bikes'));
+      $('bikeTime').textContent = statusAt ? '· ' + hhmm(new Date(statusAt)) : '';
+      if (bikeErr && !stations) { el.appendChild(h('div', 'err', bikeErr)); return; }
+      if (!stations) { el.appendChild(h('div', 'empty', 'Loading…')); return; }
+      stations.forEach(function (x) {
+        var s = x.s, types = s.num_bikes_available_types || {}, open = s.is_renting === 1 || s.is_renting === true;
+        var bikes = s.num_bikes_available || 0, docks = s.num_docks_available || 0, e = types.ebike || 0;
+        el.appendChild(h('div', 'bk', null,
+          h('div', 'bk-name', null, h('b', null, x.n.name), h('span', null, Math.round(x.m / 10) * 10 + ' m away' + (open ? '' : ' · closed'))),
+          h('div', 'bk-n' + (bikes ? '' : ' zero'), null, h('b', null, String(bikes)), h('span', null, e ? e + ' e-bike' + (e > 1 ? 's' : '') : 'bikes')),
+          h('div', 'bk-n' + (docks ? '' : ' zero'), null, h('b', null, String(docks)), h('span', null, 'docks'))));
+      });
+      if (bikeErr) el.appendChild(h('div', 'err', 'Not refreshed since ' + hhmm(new Date(statusAt))));
+    }
+
+    // ---------- start ----------
+    renderWeather();
+    layoutSat();
+    every(loadWeather, 15 * 60000);
+    every(loadSat, 5 * 60000);
+    whereLabel();
+    every(loadTtc, 30000);
+    if (!PUBLIC) every(loadAlerts, 5 * 60000);
+    every(loadBikes, 2 * 60000);
+    every(locate, PHONE ? 60000 : 5 * 60000);
+
+  })();
+  </script>
+</body>
+</html>

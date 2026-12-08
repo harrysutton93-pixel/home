@@ -1,0 +1,250 @@
+// Shared by week.html and research.html: the saved copy on the Mac (ipad_server.py), the editor sheet, toasts.
+// Each page paints at once from the copy kept on the iPad, then checks the Mac. Edits are kept on the iPad
+// first and sent straight away; if the Mac can't be reached they are sent when it can.
+(function () {
+  'use strict';
+  var I = window.IPAD = {};
+
+  // Keep a copy of the pages on this device, so they open when the Mac can't be reached (sw.js).
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+
+  I.$ = function (id) { return document.getElementById(id); };
+  I.h = function (tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    for (var i = 3; i < arguments.length; i++) if (arguments[i]) el.appendChild(arguments[i]);
+    return el;
+  };
+  I.clear = function (el) { while (el.firstChild) el.removeChild(el.firstChild); return el; };
+  I.uid = function () { return Math.random().toString(36).slice(2, 10); };
+  I.recall = function (k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  I.keep = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode or full */ } };
+  I.tap = function (el, fn) { el.addEventListener('click', function (e) { e.stopPropagation(); fn(e); }); return el; };
+
+  // ---------- toast ----------
+  var toastEl = null, toastT = 0;
+  I.toast = function (msg, label, fn, ms) {
+    if (toastEl) toastEl.remove();
+    clearTimeout(toastT);
+    toastEl = I.h('div', 'toast', null, I.h('span', null, msg));
+    if (label) toastEl.appendChild(I.tap(I.h('button', null, label), function () { toastEl.remove(); fn(); }));
+    document.body.appendChild(toastEl);
+    var el = toastEl;
+    toastT = setTimeout(function () { el.remove(); }, ms || (label ? 7000 : 3500));
+  };
+
+  // ---------- saved copy ----------
+  var stores = [];
+  I.Store = function (name, onChange) {
+    var key = 'ipad.store.' + name, self = this;
+    var s = I.recall(key) || { rev: 0, data: null, dirty: false };
+    var seq = 0, pushing = false, timer = 0, snap = false, undo = null;
+    this.name = name;
+    this.state = s.dirty ? 'saving' : 'saved';
+    this.at = 0;
+    this.data = function () { return s.data; };
+    function state(v) { self.state = v; if (I.onStatus) I.onStatus(); }
+    function later() { clearTimeout(timer); timer = setTimeout(push, 300); }
+
+    function push() {
+      if (pushing) return;
+      pushing = true;
+      var mine = seq, body = { rev: s.rev, data: s.data, snapshot: snap };
+      snap = false;
+      state('saving');
+      fetch('/api/store/' + name, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }); })
+        .then(function (x) {
+          if (x.status === 200) {
+            s.rev = x.d.rev;
+            if (seq === mine) s.dirty = false;
+            I.keep(key, s);
+            self.at = Date.now();
+            state(s.dirty ? 'saving' : 'saved');
+          } else if (x.status === 409 && x.d && x.d.data) {
+            // Someone else (another device, or a Claude session writing the new week) saved a newer copy.
+            s = { rev: x.d.rev, data: x.d.data, dirty: false };
+            I.keep(key, s);
+            state('saved');
+            onChange();
+            I.toast('This was changed somewhere else. Showing the newer copy.');
+          } else throw new Error((x.d && x.d.error) || 'HTTP ' + x.status);
+        })
+        .catch(function () { state('offline'); })
+        .then(function () { pushing = false; if (s.dirty && self.state !== 'offline') later(); });
+    }
+
+    this.load = function () {
+      if (s.dirty) { push(); return Promise.resolve(); }
+      return fetch('/api/store/' + name, { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          if (s.dirty) return;
+          self.at = Date.now();
+          state('saved');
+          if (d.rev !== s.rev || s.data == null) { s = { rev: d.rev, data: d.data, dirty: false }; I.keep(key, s); onChange(); }
+        })
+        .catch(function () { state('offline'); });
+    };
+
+    // change(function (data) { ...edit data in place... }, { snapshot: true }) -- snapshot asks the Mac to keep
+    // a dated copy of what was there before (used for "New week").
+    this.change = function (fn, opts) {
+      if (!s.data) return;
+      undo = JSON.stringify(s.data);
+      fn(s.data);
+      commit(opts);
+    };
+    this.undo = function () {
+      if (!undo) return;
+      s.data = JSON.parse(undo);
+      undo = null;
+      commit();
+    };
+    function commit(opts) {
+      s.dirty = true; seq++;
+      if (opts && opts.snapshot) snap = true;
+      I.keep(key, s);
+      state('saving');
+      onChange();
+      later();
+    }
+    stores.push(this);
+  };
+
+  // Check the Mac again whenever the app comes back to the front, and every 2 minutes while it is open.
+  function refresh() { if (!document.hidden) stores.forEach(function (st) { st.load(); }); }
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('online', refresh);
+  window.addEventListener('pageshow', function (e) { if (e.persisted) refresh(); });
+  setInterval(function () {
+    if (document.hidden) return;
+    stores.forEach(function (st) { if (st.state === 'offline' || Date.now() - st.at > 120000) st.load(); });
+  }, 20000);
+
+  // "Saved" / "Saving…" / "Can't reach the Mac" in the top bar.
+  I.syncLabel = function (el) {
+    var worst = 'saved';
+    stores.forEach(function (st) { if (st.state === 'offline') worst = 'offline'; else if (st.state === 'saving' && worst !== 'offline') worst = 'saving'; });
+    el.className = 'sync ' + worst;
+    I.clear(el);
+    el.appendChild(I.h('i'));
+    el.appendChild(document.createTextNode(worst === 'saved' ? 'Saved' : worst === 'saving' ? 'Saving…' : "Can't reach the Mac · kept on this iPad"));
+  };
+
+  // ---------- page switcher ----------
+  I.nav = function (el, here) {
+    // Money is its own overview page since 4 Dec 2026 (money.html); the link to the Google Sheet lives on that page.
+    var MONEY_URL = 'money.html';
+    [['home.html', 'Home'], ['week.html', 'Week'], ['patients.html', 'Patients'], ['research.html', 'Research'], ['hep.html', 'Hep Update'], [MONEY_URL, 'Money']].forEach(function (p) {
+      var a = I.h('a', p[0] === here ? 'on' : null, p[1]);
+      a.href = p[0];
+      el.appendChild(a);
+    });
+  };
+
+  // ---------- small menu under a button ----------
+  I.menu = function (anchor, items) {
+    var old = document.querySelector('.menu');
+    if (old) { old.remove(); return; }
+    var m = I.h('div', 'menu'), r = anchor.getBoundingClientRect();
+    items.forEach(function (it) {
+      m.appendChild(I.tap(I.h('button', null, it[0]), function () { m.remove(); it[1](); }));
+    });
+    m.style.top = (r.bottom + 6) + 'px';
+    m.style.right = Math.max(10, window.innerWidth - r.right) + 'px';
+    document.body.appendChild(m);
+    setTimeout(function () {
+      document.addEventListener('click', function off() { m.remove(); document.removeEventListener('click', off); });
+    }, 0);
+  };
+
+  // ---------- editor sheet ----------
+  // I.sheet({ title, value: {...}, fields: [{ key, type: 'text'|'area'|'number'|'date'|'chips'|'multi'|'toggle', label,
+  //   options: [[value, label]], placeholder }], save: function (value) {}, saveLabel, again: true (stay open to add another),
+  //   actions: [{ label, danger, run: function () {} }], hint })
+  I.sheet = function (o) {
+    var v = JSON.parse(JSON.stringify(o.value || {}));
+    var back = I.h('div', 'back'), sh = I.h('div', 'sheet'), first = null, redraw = [];
+    back.appendChild(sh);
+    if (o.title) sh.appendChild(I.h('h3', null, o.title));
+
+    function close() { back.remove(); document.removeEventListener('keydown', onKey); }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    function save() {
+      var main = o.fields.filter(function (f) { return f.required; })[0];
+      if (main && !String(v[main.key] || '').trim()) { if (first) first.focus(); return; }
+      var keep = o.save(JSON.parse(JSON.stringify(v)));
+      if (o.again && keep !== false) {
+        // Adding: clear the text and stay open, so several items can be typed one after another.
+        o.fields.forEach(function (f) { if (f.type === 'text' || f.type === 'area') v[f.key] = ''; });
+        redraw.forEach(function (fn) { fn(); });
+        if (first) first.focus();
+      } else close();
+    }
+
+    o.fields.forEach(function (f) {
+      if (f.label) sh.appendChild(I.h('label', null, f.label));
+      if (f.type === 'text' || f.type === 'number' || f.type === 'date' || f.type === 'area') {
+        var inp = I.h(f.type === 'area' ? 'textarea' : 'input');
+        if (f.type !== 'area') inp.type = f.type;
+        if (f.type === 'number') inp.inputMode = 'numeric';
+        if (f.placeholder) inp.placeholder = f.placeholder;
+        inp.autocapitalize = f.caps || 'sentences';
+        inp.value = v[f.key] == null ? '' : v[f.key];
+        inp.addEventListener('input', function () { v[f.key] = f.type === 'number' ? (inp.value === '' ? 0 : +inp.value) : inp.value; });
+        if (f.type !== 'area') inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+        redraw.push(function () { inp.value = v[f.key] == null ? '' : v[f.key]; });
+        sh.appendChild(inp);
+        first = first || inp;
+      } else {
+        var box = I.h('div', 'chips');
+        var draw = function () {
+          I.clear(box);
+          if (f.type === 'toggle') {
+            box.appendChild(I.tap(I.h('button', 'chip' + (v[f.key] ? ' on' : ''), f.text), function () { v[f.key] = !v[f.key]; draw(); }));
+            return;
+          }
+          f.options.forEach(function (op) {
+            var on = f.type === 'multi' ? (v[f.key] || []).indexOf(op[0]) >= 0 : v[f.key] === op[0];
+            box.appendChild(I.tap(I.h('button', 'chip' + (on ? ' on' : ''), op[1]), function () {
+              if (f.type === 'multi') {
+                var a = (v[f.key] || []).slice(), i = a.indexOf(op[0]);
+                if (i >= 0) a.splice(i, 1); else a.push(op[0]);
+                v[f.key] = a;
+              } else v[f.key] = op[0];
+              draw();
+            }));
+          });
+        };
+        draw();
+        sh.appendChild(box);
+      }
+    });
+    if (o.hint) sh.appendChild(I.h('div', 'hint', o.hint));
+
+    var foot = I.h('div', 'foot');
+    (o.actions || []).forEach(function (a) {
+      foot.appendChild(I.tap(I.h('button', 'btn small' + (a.danger ? ' danger' : ''), a.label), function () { close(); a.run(); }));
+    });
+    foot.appendChild(I.h('div', 'grow'));
+    foot.appendChild(I.tap(I.h('button', 'btn', o.again ? 'Done' : 'Cancel'), close));
+    foot.appendChild(I.tap(I.h('button', 'btn main', o.saveLabel || (o.again ? 'Add' : 'Save')), save));
+    sh.appendChild(foot);
+
+    back.addEventListener('click', function (e) { if (e.target === back) close(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(back);
+    // Opened from a tap, so the keyboard comes up straight away. Editing an existing item: caret at the end.
+    if (first && o.focus !== false) { first.focus(); try { first.setSelectionRange(first.value.length, first.value.length); } catch (e) { /* date/number */ } }
+    return close;
+  };
+
+  // Moves arr[i] up or down among the items that pass `same` (its visible neighbours).
+  I.move = function (arr, i, dir, same) {
+    for (var j = i + dir; j >= 0 && j < arr.length; j += dir) {
+      if (!same || same(arr[j])) { var t = arr[i]; arr[i] = arr[j]; arr[j] = t; return; }
+    }
+  };
+})();
