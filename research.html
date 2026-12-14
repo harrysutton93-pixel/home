@@ -225,16 +225,48 @@
         });
       }
     }
+    // Citations: OpenAlex turns away requests coming from Google's servers (HTTP 429), so with the data in Google
+    // this device asks OpenAlex itself, at most every 6 hours, and keeps the answer here.
+    var mine = I.recall('ipad.cites');
+    function ownCites(force) {
+      if (!I.cloud || (!force && mine && Date.now() - mine.at < 6 * 3600000)) return;
+      var oa = 'https://api.openalex.org/', a, recent = [], last30 = 0;
+      function get(u) { return fetch(oa + u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
+      get('authors/orcid:0000-0001-5706-2059?select=id,cited_by_count,works_count,counts_by_year,summary_stats')
+        .then(function (d) { a = d; return get('works?filter=author.id:' + String(a.id).split('/').pop() + '&per-page=100&select=id'); })
+        .then(function (w) {
+          var ids = (w.results || []).map(function (x) { return String(x.id).split('/').pop(); }).join('%7C');
+          if (!ids) return;
+          var since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+          return get('works?filter=cites:' + ids + '&sort=publication_date:desc&per-page=8&select=id,doi,display_name,publication_date,primary_location')
+            .then(function (r) {
+              (r.results || []).forEach(function (x) {
+                var src = (x.primary_location || {}).source || {};
+                recent.push({ title: x.display_name || '', date: x.publication_date || '', journal: src.display_name || '', url: x.doi || x.id });
+              });
+              return get('works?filter=cites:' + ids + ',from_publication_date:' + since + '&per-page=1&select=id');
+            }).then(function (r) { last30 = (r.meta || {}).count || 0; });
+        })
+        .then(function () {
+          var byYear = (a.counts_by_year || []).map(function (y) { return { y: y.year, n: y.cited_by_count }; }).sort(function (p, q) { return p.y - q.y; }).slice(-6);
+          mine = { at: Date.now(), error: '', data: { total: a.cited_by_count || 0, h: (a.summary_stats || {}).h_index || 0, works: a.works_count || 0, last30: last30, byYear: byYear, recent: recent } };
+          I.keep('ipad.cites', mine);
+          extras.cites = mine; I.keep('ipad.extras', extras); renderExtras();
+        })
+        .catch(function () { /* keep showing the last copy */ });
+    }
     var tries = 0, queue = [];
     function loadExtras(force, part) {
+      if (!part) ownCites(force);
       I.api('extras', { refresh: !!force, part: part || '' })
         .then(function (r) {
           var x = r.d;
           if (r.status !== 200 || !x) return;
+          if (I.cloud && mine) x.cites = mine; // citations are fetched on this device (see ownCites)
           extras = x; I.keep('ipad.extras', x); renderExtras();
           if (I.cloud) {
             // Google does not fetch in the background: ask for each part that is due, one after another.
-            if (!part) queue = (x.stale || []).slice();
+            if (!part) queue = (x.stale || []).filter(function (p) { return p !== 'cites'; });
             if (queue.length) loadExtras(false, queue.shift());
           }
           // The Mac is fetching something in the background: look again shortly.
