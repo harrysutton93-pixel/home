@@ -174,8 +174,9 @@
       var held = d.held || [];
       function heldFor(rx) { for (var i = 0; i < held.length; i++) if (rx.test(held[i].name)) return held[i]; return null; }
 
-      // 0. Prices of the ETFs held (added to the data by tools/etf_prices.py on the Mac, on weekdays)
-      var c, px = d.prices;
+      // 0. Prices of the ETFs held: fetched through Google when the page is opened (live, below); until that
+      //    answers, or if it cannot, the copy saved with the data by tools/etf_prices.py on the Mac.
+      var c, px = live && (!d.prices || live.at >= d.prices.at) ? live : d.prices;
       if (px && px.items && px.items.length) {
         var pAge = (Date.now() - px.at) / 86400000;
         c = card('c12', 'ETF prices', 'checked ' + new Date(px.at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (pAge > 4 ? ' (not updating)' : ''));
@@ -398,12 +399,21 @@
       while (grid.firstChild) grid.removeChild(grid.firstChild);
       grid.appendChild(h('div', 'card c12', null, h('div', 'err', msg)));
     }
-    var shown = '';
-    function show(d, text) { if (text === shown) return; shown = text; if (d && d.planUrl && d.planUrl !== PLAN) { PLAN = d.planUrl; links(); } try { render(d); } catch (e) { fail('Could not draw the plan: ' + e.message); } }
+    var shown = '', live = null, cur = null;
+    function livePrices() {
+      if (!I.cloud) return;
+      I.api('prices').then(function (x) {
+        if (x.status !== 200 || !x.d || !x.d.items || !x.d.items.length) return;
+        live = x.d;
+        if (cur) { try { render(cur); } catch (e) { /* keep what is shown */ } }
+      }).catch(function () {});
+    }
+    function show(d, text) { if (text === shown) return; shown = text; cur = d; if (d && d.planUrl && d.planUrl !== PLAN) { PLAN = d.planUrl; links(); } try { render(d); } catch (e) { fail('Could not draw the plan: ' + e.message); } }
     try { var saved = localStorage.getItem(KEY); if (saved) show(JSON.parse(saved), saved); } catch (e) { /* no saved copy */ }
     var lastTry = 0;
     function load() {
       lastTry = Date.now();
+      livePrices();
       (I.cloud ? I.api('get', { name: 'money' }).then(function (x) { if (x.status !== 200 || !x.d.data) throw new Error('no copy'); return JSON.stringify(x.d.data); })
         : fetch('money-data.json', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }))
         .then(function (t) { var d = JSON.parse(t); try { localStorage.setItem(KEY, t); } catch (e) { /* full */ } show(d, t); })
