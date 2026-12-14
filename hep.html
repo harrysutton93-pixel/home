@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Hep Update">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#efebe3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Hep Update</title>
+  <link rel="apple-touch-icon" href="hep-icon.png">
+  <!-- iPad Home Screen app: the monthly Immuno-Hepatology Briefing.
+       Reads hep-data.json, the copy saved beside this page on the Mac (no Google in between since 27 Nov 2026).
+       Each month: node tools/hep_snapshot.js "<doc title>" <doc exported as Markdown>   (it also adds the
+       abstracts for the browse list from ~/hep-update/months/<YYYY-MM>.resolved.json via tools/hep_abstracts.py). -->
+  <style>
+    :root {
+      --bg: #efebe3; --card: #fbf9f5; --ink: #171614; --muted: #6d6860; --faint: #a49e93;
+      --line: #e4dfd5; --accent: #1f5fd6; --bad: #d64545;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0f0f10; --card: #1a1a1c; --ink: #ecebe8; --muted: #a3a09a; --faint: #6b6862; --line: #2a2a2d; --accent: #5b8def; }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      background: var(--bg); color: var(--ink);
+      font-family: Roboto, -apple-system, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%;
+      -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+    }
+    .bf-wrap {
+      display: grid; gap: 12px; height: 100vh; height: 100dvh;
+      grid-template-columns: minmax(280px, 34%) 1fr;
+      padding: 14px;
+      padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    }
+    .card { background: var(--card); border-radius: 18px; padding: 16px 18px; overflow: hidden; position: relative; min-height: 0; min-width: 0; }
+    .placeholder { color: var(--faint); font-size: 15px; padding: 8px; }
+    .err { color: var(--bad); font-size: 14px; padding: 8px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; scrollbar-width: none; flex: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab { font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; -webkit-user-select: none; user-select: none; }
+    .tab.on { background: var(--ink); color: var(--card); }
+    .stale { font-size: 11px; color: var(--faint); margin: -4px 2px 6px; flex: none; }
+
+    .bf-list { display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; }
+    .bf-items { flex: 1; overflow-y: auto; margin: 0 -8px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+    .bf-sec { font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin: 12px 8px 4px; }
+    .bf-sec:first-child { margin-top: 2px; }
+    .bf-group { font-size: 13px; font-weight: 700; color: var(--ink); margin: 10px 8px 2px; }
+    .bf-item { display: flex; gap: 10px; padding: 9px 8px; border-radius: 10px; cursor: pointer; }
+    .bf-item.on { background: var(--bg); }
+    .bf-n { width: 24px; height: 24px; flex: none; border-radius: 7px; background: var(--bg); font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+    .bf-item.on .bf-n { background: var(--accent); color: #fff; }
+    .bf-t { font-size: 15px; font-weight: 600; line-height: 1.28; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .bf-item.small .bf-t { font-size: 14px; font-weight: 500; }
+    .bf-j { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .bf-read { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 22px 26px 30px; }
+    .bf-kicker { font-size: 13px; font-weight: 800; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; }
+    .bf-title { font-size: 24px; font-weight: 800; line-height: 1.25; margin: 6px 0 8px; }
+    .bf-meta { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .bf-open { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 16px; }
+    .bf-btn { font-size: 14px; font-weight: 700; text-decoration: none; padding: 9px 16px; border-radius: 999px; color: var(--ink); background: var(--bg); -webkit-user-select: none; user-select: none; }
+    .bf-btn.main { background: var(--accent); color: #fff; }
+    .bf-para { font-size: 16px; line-height: 1.5; margin: 10px 0; }
+    .bf-para.muted { color: var(--muted); }
+    .bf-sub { font-size: 13px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 16px 0 4px; }
+    .bf-find { margin: 0; padding-left: 20px; font-size: 16px; line-height: 1.45; }
+    .bf-find li { margin: 6px 0; }
+    .bf-tags { font-size: 13px; color: var(--muted); margin-top: 16px; font-style: italic; }
+    .bf-abs { font-size: 16px; line-height: 1.55; margin: 8px 0; }
+    .bf-abs b { font-weight: 700; }
+    .bf-src { font-size: 12px; color: var(--faint); margin-top: 14px; }
+    .bf-nav { display: flex; gap: 4px; margin: 0 0 10px; flex: none; }
+    .bf-nav a { font-size: 12px; font-weight: 700; color: var(--muted); text-decoration: none; padding: 5px 11px; border-radius: 999px; background: var(--bg); }
+    .bf-nav a.on { background: var(--ink); color: var(--card); }
+  </style>
+</head>
+<body>
+  <div class="bf-wrap">
+    <section class="card bf-list">
+      <div class="bf-nav"><a href="./">Home</a><a class="on" href="hep.html">Hep Update</a></div>
+      <div class="tabs" id="bfTabs"></div>
+      <div class="stale" id="bfStale" hidden></div>
+      <div class="bf-items" id="bfItems"><div class="placeholder">Loading briefing…</div></div>
+    </section>
+    <section class="card bf-read" id="bfRead"></section>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var KEY = 'hepBriefing', POS = 'hepBriefingPos', NEWEST = 'hepBriefingNewest';
+    function $(id) { return document.getElementById(id); }
+    function h(tag, cls, text) {
+      var el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text != null) el.textContent = text;
+      for (var i = 3; i < arguments.length; i++) if (arguments[i]) el.appendChild(arguments[i]);
+      return el;
+    }
+    function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+    function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode or full */ } }
+    function recall(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+
+    var bf = null, raw = '', bfIssue = 0, bfSel = null, loadErr = '', savedAt = 0;
+    var pos = recall(POS) || {}; // { issue: title, paper: title } so the app reopens where it was left
+
+    function issueLabel(is) { return (is.title || is.month || '').replace(/^.*[—–]\s*/, '').replace(/\s*\d{4}$/, ''); }
+
+    function render() {
+      var tabs = clear($('bfTabs')), list = clear($('bfItems')), stale = $('bfStale');
+      stale.hidden = true;
+      if (!bf) {
+        list.appendChild(h('div', loadErr ? 'err' : 'placeholder', loadErr ? 'Briefing: ' + loadErr : 'Loading briefing…'));
+        clear($('bfRead'));
+        return;
+      }
+      if (loadErr && savedAt) {
+        stale.textContent = 'Saved copy from ' + new Date(savedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' (' + loadErr + ')';
+        stale.hidden = false;
+      }
+      var issues = bf.issues || [];
+      if (!issues.length) { list.appendChild(h('div', 'placeholder', 'No briefing saved on the Mac yet')); return; }
+      if (bfIssue >= issues.length) bfIssue = 0;
+      issues.forEach(function (is, i) {
+        var b = h('div', 'tab' + (i === bfIssue ? ' on' : ''), issueLabel(is));
+        b.addEventListener('click', function () { bfIssue = i; bfSel = null; pos = { issue: is.title }; store(POS, pos); render(); list.scrollTop = 0; });
+        tabs.appendChild(b);
+      });
+      var is = issues[bfIssue];
+      if (is.error) { list.appendChild(h('div', 'err', is.title + ': ' + is.error)); clear($('bfRead')); return; }
+      var first = null, onRow = null;
+      function add(row, item) {
+        first = first || { row: row, item: item };
+        row.addEventListener('click', function () { choose(row, item); });
+        if (bfSel ? bfSel.a === item.a : pos.paper === item.a.title) { bfSel = item; onRow = row; }
+        list.appendChild(row);
+      }
+      (is.sections || []).forEach(function (sec) {
+        if (!sec.papers.length && !sec.groups.length) return;
+        list.appendChild(h('div', 'bf-sec', sec.name.replace(/\s*[—–-]\s*(read these first|browse by theme)$/i, '')));
+        sec.papers.forEach(function (a) {
+          add(h('div', 'bf-item', null, h('span', 'bf-n', String(a.n)), h('div', null, null, h('div', 'bf-t', a.title), h('div', 'bf-j', a.journal || ''))),
+            { kind: 'paper', a: a });
+        });
+        sec.groups.forEach(function (g) {
+          list.appendChild(h('div', 'bf-group', g.name));
+          g.items.forEach(function (it) {
+            add(h('div', 'bf-item small', null, h('div', null, null, h('div', 'bf-t', it.title), h('div', 'bf-j', it.meta || ''))),
+              { kind: 'link', a: it, group: g.name });
+          });
+        });
+      });
+      if (!onRow && first) { bfSel = first.item; onRow = first.row; }
+      if (onRow) { onRow.classList.add('on'); if (onRow.scrollIntoView) onRow.scrollIntoView({ block: 'nearest' }); }
+      renderReader();
+    }
+
+    // Picking a paper only swaps the reader, so the list keeps its scroll position.
+    function choose(row, item) {
+      Array.prototype.forEach.call(document.querySelectorAll('#bfItems .bf-item.on'), function (r) { r.classList.remove('on'); });
+      row.classList.add('on');
+      bfSel = item;
+      pos = { issue: bf.issues[bfIssue].title, paper: item.a.title };
+      store(POS, pos);
+      renderReader();
+    }
+
+    function btn(label, url, main) {
+      var a = h('a', 'bf-btn' + (main ? ' main' : ''), label);
+      a.href = url; a.target = '_blank'; a.rel = 'noopener';
+      return a;
+    }
+
+    function renderReader() {
+      var el = clear($('bfRead'));
+      el.scrollTop = 0;
+      if (!bfSel) return;
+      var a = bfSel.a;
+      el.appendChild(h('div', 'bf-kicker', bfSel.kind === 'paper' ? (a.journal || '') : bfSel.group));
+      el.appendChild(h('div', 'bf-title', a.title));
+      if (a.meta) el.appendChild(h('div', 'bf-meta', a.meta));
+      if (a.authors) el.appendChild(h('div', 'bf-meta', a.authors));
+      var url = a.link || a.url;
+      if (url || a.pdf) {
+        var open = h('div', 'bf-open');
+        if (a.pdf) open.appendChild(btn('Full PDF', a.pdf, true));
+        if (url) open.appendChild(btn(bfSel.kind === 'paper' ? 'Article page' : 'Open', url, !a.pdf));
+        el.appendChild(open);
+      }
+      if (a.why) el.appendChild(h('div', 'bf-para', null, h('b', null, 'Why they did it. '), document.createTextNode(a.why)));
+      if (a.methods) el.appendChild(h('div', 'bf-para', null, h('b', null, 'Methods. '), document.createTextNode(a.methods)));
+      if (a.findings && a.findings.length) {
+        el.appendChild(h('div', 'bf-sub', 'Key findings'));
+        var ul = h('ul', 'bf-find');
+        a.findings.forEach(function (f) { ul.appendChild(h('li', null, f)); });
+        el.appendChild(ul);
+      }
+      (a.notes || []).forEach(function (n) { el.appendChild(h('div', 'bf-para', n)); });
+      if (a.tags) el.appendChild(h('div', 'bf-tags', a.tags));
+      if (bfSel.kind === 'link') {
+        el.appendChild(h('div', 'bf-sub', a.abstractKind || 'Abstract'));
+        if (a.abstract) {
+          abstractParts(a.abstract).forEach(function (p) {
+            var d = h('div', 'bf-abs');
+            if (p[0]) d.appendChild(h('b', null, p[0] + '. '));
+            d.appendChild(document.createTextNode(p[1]));
+            el.appendChild(d);
+          });
+          if (a.abstractFrom) el.appendChild(h('div', 'bf-src', 'Abstract from ' + a.abstractFrom + '.'));
+        } else el.appendChild(h('div', 'bf-para muted', a.noAbstract || 'No abstract is available for this item. Use Open to see it.'));
+      }
+    }
+
+    // Structured abstracts arrive as one run of text ("Background ... Methods ... Results ..."): split at the labels.
+    var LABELS = 'Background(?: (?:&|and) aims?)?|Introduction|Objectives?|Purpose(?: of review)?|Aims?|Rationale|Design|Study design|Patients and methods|Materials and methods|Methods|Results|Recent findings|Findings|Summary|Conclusions?|Interpretation|Impact and implications';
+    var SPLIT = new RegExp('(?:^|[.?!]\\s+)(' + LABELS + ')[:.]?\\s+(?=[A-Z0-9(])', 'g');
+    function abstractParts(t) {
+      var out = [], last = 0, label = '', m;
+      SPLIT.lastIndex = 0;
+      while ((m = SPLIT.exec(t))) {
+        var start = m.index + m[0].indexOf(m[1]);
+        var before = t.slice(last, start).trim();
+        if (before) out.push([label, before]);
+        label = m[1]; last = SPLIT.lastIndex;
+      }
+      var rest = t.slice(last).trim();
+      if (rest) out.push([label, rest]);
+      return out.length ? out : [['', t]];
+    }
+
+    // One tab per month: if two copies of a month ever turn up, the first (newest) wins.
+    function oneEach(b) {
+      var seen = {};
+      b.issues = (b.issues || []).filter(function (is) { var k = issueLabel(is) + '|' + ((is.title || '').match(/\d{4}\s*$/) || [''])[0]; if (seen[k]) return false; seen[k] = 1; return true; });
+      return b;
+    }
+
+    function take(data, text) {
+      if (text === raw) return false;
+      bf = data; raw = text; bfSel = null;
+      bfIssue = 0;
+      (bf.issues || []).forEach(function (is, i) { if (pos.issue && is.title === pos.issue) bfIssue = i; });
+      // A month this iPad has not shown before (4 Dec 2026): open on it once, instead of the month last read.
+      var newest = bf.issues && bf.issues[0] && bf.issues[0].title;
+      if (newest && recall(NEWEST) !== newest) { bfIssue = 0; pos = { issue: newest }; store(POS, pos); store(NEWEST, newest); }
+      return true;
+    }
+
+    var busy = false, lastTry = 0;
+    function load() {
+      if (busy) return;
+      busy = true; lastTry = Date.now();
+      fetch('hep-data.json', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          if (!d || !d.briefing) throw new Error('no briefing in hep-data.json');
+          var hadErr = loadErr, b = oneEach(d.briefing);
+          loadErr = ''; savedAt = d.at || Date.now();
+          store(KEY, { at: savedAt, briefing: b });
+          // Only redraw when something changed, so a background check never moves the page being read.
+          if (take(b, JSON.stringify(b)) || hadErr) render();
+        })
+        .catch(function () { loadErr = "can't load the briefing"; render(); })
+        .then(function () { busy = false; });
+    }
+
+    var saved = recall(KEY);
+    if (saved && saved.briefing) { savedAt = saved.at || 0; oneEach(saved.briefing); take(saved.briefing, JSON.stringify(saved.briefing)); }
+    render();
+    load();
+    // Reopened from the Home Screen after a while: check for a new issue.
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && Date.now() - lastTry > 60000) load();
+    });
+  })();
+  // Keep a copy of the pages on this device, so they open when the Mac can't be reached (sw.js).
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+  </script>
+</body>
+</html>

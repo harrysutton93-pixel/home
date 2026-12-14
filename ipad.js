@@ -96,10 +96,20 @@
       fn(s.data);
       commit(opts);
     };
+    // set(data): replace the whole copy, even when there is none yet (starting a week that has no plan).
+    this.set = function (data, opts) {
+      undo = s.data == null ? null : JSON.stringify(s.data);
+      s.data = data;
+      commit(opts);
+    };
+    // drop(): stop checking the Mac for this copy (the Week page keeps one store per week it has shown).
+    this.drop = function () { var i = stores.indexOf(self); if (i >= 0) stores.splice(i, 1); };
+    this.keepChecking = function () { if (stores.indexOf(self) < 0) stores.push(self); };
     this.undo = function () {
       if (!undo) return;
       s.data = JSON.parse(undo);
       undo = null;
+      if (s.data == null) return;
       commit();
     };
     function commit(opts) {

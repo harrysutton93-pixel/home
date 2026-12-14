@@ -4,7 +4,7 @@
 // The week, patient and research data are not kept here: the pages already keep those themselves and send
 // edits to the Mac when it is back (ipad.js).
 var NAME = 'home-public-v4';
-var FILES = ['index.html', 'ipad.js', 'ipad.css', 'home-icon.png', 'ttc-stops.json'];
+var FILES = ['index.html', 'hep.html', 'ipad.js', 'ipad.css', 'home-icon.png', 'ttc-stops.json', 'hep-icon.png', 'hep-data.json'];
 var BASE = new URL('./', self.location.href).pathname; // the folder this file is served from
 
 // Fetch and keep any listed file that is not kept yet. One at a time, so a single failure does not stop the rest.
