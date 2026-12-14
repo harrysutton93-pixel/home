@@ -32,6 +32,8 @@
     .tile .v { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; margin-top: 2px; }
     .tile .d { font-size: 12px; color: var(--muted); margin-top: 2px; }
     .tile.good .v { color: var(--good); }
+    .tile .v small { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+    .tile .d.up { color: var(--good); font-weight: 700; } .tile .d.down { color: var(--bad); font-weight: 700; }
     .big { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; }
     .big .of { font-size: 17px; font-weight: 700; color: var(--muted); letter-spacing: 0; }
     .note { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.35; }
@@ -172,8 +174,30 @@
       var held = d.held || [];
       function heldFor(rx) { for (var i = 0; i < held.length; i++) if (rx.test(held[i].name)) return held[i]; return null; }
 
+      // 0. Prices of the ETFs held (added to the data by tools/etf_prices.py on the Mac, on weekdays)
+      var c, px = d.prices;
+      if (px && px.items && px.items.length) {
+        var pAge = (Date.now() - px.at) / 86400000;
+        c = card('c12', 'ETF prices', 'checked ' + new Date(px.at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (pAge > 4 ? ' (not updating)' : ''));
+        var pt = h('div', 'tiles');
+        px.items.forEach(function (q) {
+          var v = h('div', 'v', '$' + q.price.toFixed(2));
+          if (q.cur && q.cur !== 'CAD') v.appendChild(h('small', null, q.cur));
+          var t = h('div', 'tile', null, h('div', 'k', q.t), v);
+          if (q.prev) {
+            var ch = q.price - q.prev, pc = ch / q.prev * 100, flat = Math.abs(ch) < 0.005;
+            var day = new Date(q.time).toDateString() === new Date().toDateString() ? 'today' : new Date(q.time).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+            t.appendChild(h('div', 'd ' + (flat ? '' : ch > 0 ? 'up' : 'down'), flat ? 'unchanged ' + day : (ch > 0 ? '+' : '−') + Math.abs(pc).toFixed(2) + '% (' + (ch > 0 ? '+' : '−') + '$' + Math.abs(ch).toFixed(2) + ') ' + day));
+          }
+          t.appendChild(h('div', 'd', [q.name, q.accounts].filter(Boolean).join(' · ')));
+          pt.appendChild(t);
+        });
+        c.appendChild(pt);
+        grid.appendChild(c);
+      }
+
       // 1. This month
-      var c = card('c7 wide', 'This month', m.label);
+      c = card('c7 wide', 'This month', m.label);
       var fixed = (m.rent || 0) + (m.childcare || 0) + (m.tuition || 0);
       var tiles = h('div', 'tiles');
       [['Coming in', money(m['in']), 'HSC ' + money(m.hsc) + ' · UHN ' + money(m.uhn) + ' · Melissa ' + money(m.melissa) + (m.refund ? ' · refund ' + money(m.refund) : ''), ''],
