@@ -80,11 +80,12 @@
     .bf-nav a { font-size: 12px; font-weight: 700; color: var(--muted); text-decoration: none; padding: 5px 11px; border-radius: 999px; background: var(--bg); }
     .bf-nav a.on { background: var(--ink); color: var(--card); }
   </style>
+  <script>window.HEP_PUBLIC = true;</script>
 </head>
 <body>
   <div class="bf-wrap">
     <section class="card bf-list">
-      <div class="bf-nav"><a href="./">Home</a><a class="on" href="hep.html">Hep Update</a></div>
+      <div class="bf-nav"><a href="home.html">Home</a><a href="week.html">Week</a><a href="patients.html">Patients</a><a href="research.html">Research</a><a class="on" href="hep.html">Hep Update</a><a href="money.html">Money</a></div>
       <div class="tabs" id="bfTabs"></div>
       <div class="stale" id="bfStale" hidden></div>
       <div class="bf-items" id="bfItems"><div class="placeholder">Loading briefing…</div></div>
@@ -279,6 +280,16 @@
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && Date.now() - lastTry > 60000) load();
     });
+  })();
+  // A device holding the key for the other pages: carry it on the links to them (see ipad.js).
+  (function () {
+    var c = null;
+    try { c = JSON.parse(localStorage.getItem('ipad.cloud') || 'null'); } catch (e) { /* none */ }
+    var m = /[#&]k=([\w-]{30,})\.([\w-]{20,})$/.exec(location.hash || '');
+    if (m) { c = { id: m[1], key: m[2] }; try { localStorage.setItem('ipad.cloud', JSON.stringify(c)); } catch (e) { /* full */ } }
+    var nav = document.querySelector('.bf-nav');
+    if (c && c.id && c.key) Array.prototype.forEach.call(nav.querySelectorAll('a'), function (a) { a.href = a.getAttribute('href') + '#k=' + c.id + '.' + c.key; });
+    else if (window.HEP_PUBLIC) Array.prototype.forEach.call(nav.querySelectorAll('a'), function (a) { if (!/^(home|hep)\.html$/.test(a.getAttribute('href'))) a.hidden = true; });
   })();
   // Keep a copy of the pages on this device, so they open when the Mac can't be reached (sw.js).
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});

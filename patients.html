@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Patients">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#efebe3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Patients</title>
+  <link rel="apple-touch-icon" href="patients-icon.png">
+  <link rel="stylesheet" href="ipad.css">
+  <!-- iPad Home Screen app: Harry's five patient lists (6 Dec 2026).
+       Patients live on the Mac in data/patients.json (ipad_server.py, store "patients"): { patients: [...], archived: [...] }.
+       One record per patient; `lists` says which of the five lists they are on (any number of them).
+       Each list shows only what matters there: the worry on Active, the result and its date on Awaiting result,
+       the listing date on Listed; pending and follow-up show wherever the patient appears; notes only in the editor.
+       Names are short forms only. A long number (an MRN slipping in) is never kept: see mask(). No surnames, MRNs or dates of birth.
+       The Week page shows the same lists with names only (week.html, "Patient lists" card). -->
+  <style>
+    .wrap { column-count: 2; column-gap: 12px; }
+    @media (min-width: 1250px) { .wrap { column-count: 3; } }
+    @media (max-width: 680px) { .wrap { column-count: 1; } }
+    .wrap .card { break-inside: avoid; margin-bottom: 12px; display: inline-block; width: 100%; }
+    .pt { padding: 9px 4px; cursor: pointer; border-radius: 10px; }
+    .pt + .pt { border-top: 1px solid var(--line); }
+    .pt .hd { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .pt .nm { font-size: 16px; font-weight: 800; }
+    .pt .dx { font-size: 14px; color: var(--muted); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .pt .on { font-size: 10px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--bg); border-radius: 5px; padding: 2px 5px; white-space: nowrap; }
+    .pt .key { font-size: 15px; font-weight: 600; margin-top: 3px; overflow-wrap: anywhere; line-height: 1.3; }
+    .pt .key .when { font-weight: 700; color: var(--accent); white-space: nowrap; }
+    .pt .key .when.late { color: var(--bad); }
+    .pt .sub2 { font-size: 13px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; line-height: 1.3; }
+    .pt .sub2 b { font-weight: 800; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); margin-right: 5px; }
+    .pt .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); display: inline-block; margin-left: 2px; vertical-align: middle; }
+    .card.c-active > h2 { color: var(--bad); }
+    .arch { font-size: 13px; font-weight: 700; color: var(--muted); padding: 6px 4px; cursor: pointer; }
+    .gone .nm, .gone .dx { color: var(--faint); }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h1>Patients</h1>
+    <span class="sub" id="sum"></span>
+    <div class="grow"></div>
+    <span class="sync" id="sync"></span>
+    <nav class="nav" id="nav"></nav>
+    <button class="pill" id="more">•••</button>
+  </div>
+  <div class="wrap" id="wrap"><section class="card"><div class="empty">Loading…</div></section></div>
+  <section class="card" id="archCard" hidden></section>
+
+  <script src="ipad.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var I = window.IPAD, $ = I.$, h = I.h, clear = I.clear, tap = I.tap;
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    // key, title, short tag shown beside a patient on their other lists
+    var LISTS = [['active', 'Active / Worried', 'Worried'], ['cirrhotic', 'Cirrhotic', 'Cirrhotic'], ['result', 'Awaiting major result', 'Result'],
+                 ['listed', 'Listed for transplant', 'Listed'], ['rare', 'Rare / Complex / Undiagnosed', 'Rare']];
+    var TEXT = ['name', 'dx', 'concern', 'result', 'pending', 'followup', 'notes'];
+
+    var store = new I.Store('patients', render);
+    I.onStatus = function () { I.syncLabel($('sync')); };
+    I.nav($('nav'), 'patients.html');
+    var showGone = false;
+
+    // Short forms only; a long number (an MRN slipping in) is never kept.
+    function mask(t) { return String(t || '').replace(/\d[\d\s-]{5,}\d/g, '•••').trim(); }
+    function find(arr, id) { for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return i; return -1; }
+    function day(s) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+    function nice(d) { return d.getDate() + ' ' + MONTHS[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''); }
+    function daysFrom(d) { var t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((d - t) / 86400000); }
+    function span(n) { // 12 days, 7 weeks, 5 months, 1.5 years
+      return n < 14 ? n + (n === 1 ? ' day' : ' days') : n < 84 ? Math.round(n / 7) + ' weeks' : n < 730 ? Math.round(n / 30.4) + ' months' : (n / 365.25).toFixed(1) + ' years';
+    }
+    function shares(p) { return function (q) { return (q.lists || []).some(function (k) { return (p.lists || []).indexOf(k) >= 0; }); }; }
+    function fix(d) { d.patients = d.patients || []; d.archived = d.archived || []; return d; }
+
+    function row(p, list, gone) {
+      var hd = h('div', 'hd', null, h('span', 'nm', p.name), h('span', 'dx', p.dx || ''));
+      if (p.notes) hd.firstChild.appendChild(h('i', 'dot'));
+      LISTS.forEach(function (L) { if (L[0] !== list && (p.lists || []).indexOf(L[0]) >= 0) hd.appendChild(h('span', 'on', L[2])); });
+      var el = h('div', 'pt' + (gone ? ' gone' : ''), null, hd);
+      if (list === 'active' && p.concern) el.appendChild(h('div', 'key', p.concern));
+      if (list === 'result' && (p.result || p.resultWhen)) {
+        var k = h('div', 'key', p.result || 'Result'), d = day(p.resultWhen);
+        if (d) { var n = daysFrom(d); k.appendChild(document.createTextNode(' · ')); k.appendChild(h('span', 'when' + (n < 0 ? ' late' : ''), nice(d) + (n === 0 ? ' · today' : n > 0 ? ' · in ' + span(n) : ' · ' + span(-n) + ' ago'))); }
+        el.appendChild(k);
+      }
+      if (list === 'listed') {
+        var ld = day(p.listedWhen);
+        el.appendChild(h('div', 'key', ld ? 'Listed ' + nice(ld) + (daysFrom(ld) < 0 ? ' · ' + span(-daysFrom(ld)) : '') : 'Listing date not set'));
+      }
+      if (!gone) {
+        if (p.pending) el.appendChild(h('div', 'sub2', null, h('b', null, 'Pending'), document.createTextNode(p.pending)));
+        if (p.followup) el.appendChild(h('div', 'sub2', null, h('b', null, 'Follow-up'), document.createTextNode(p.followup)));
+      }
+      return tap(el, function () { edit(p, gone); });
+    }
+
+    function render() {
+      var d = store.data();
+      I.onStatus();
+      if (!d) return;
+      fix(d);
+      var wrap = clear($('wrap'));
+      $('sum').textContent = d.patients.length + (d.patients.length === 1 ? ' patient' : ' patients');
+      LISTS.forEach(function (L) {
+        var mine = d.patients.filter(function (p) { return (p.lists || []).indexOf(L[0]) >= 0; });
+        if (L[0] === 'result') mine.sort(function (a, b) { return (a.resultWhen || '9999') < (b.resultWhen || '9999') ? -1 : (a.resultWhen || '9999') > (b.resultWhen || '9999') ? 1 : 0; });
+        var card = h('section', 'card c-' + L[0]), h2 = h('h2', null, L[1]);
+        h2.appendChild(h('span', 'count', mine.length ? String(mine.length) : ''));
+        h2.appendChild(h('span', 'grow'));
+        h2.appendChild(tap(h('button', 'add', '+'), function () { add(L[0]); }));
+        card.appendChild(h2);
+        mine.forEach(function (p) { card.appendChild(row(p, L[0], false)); });
+        if (!mine.length) card.appendChild(h('div', 'empty', 'No one on this list. Tap + to add.'));
+        wrap.appendChild(card);
+      });
+      var loose = d.patients.filter(function (p) { return !(p.lists || []).length; });
+      if (loose.length) {
+        var c = h('section', 'card', null, h('h2', null, 'Not on a list'));
+        loose.forEach(function (p) { c.appendChild(row(p, '', false)); });
+        wrap.appendChild(c);
+      }
+      var ac = clear($('archCard'));
+      ac.hidden = !d.archived.length;
+      if (d.archived.length) {
+        ac.appendChild(tap(h('div', 'arch', (showGone ? '▾ ' : '▸ ') + 'Archived (' + d.archived.length + ')'), function () { showGone = !showGone; render(); }));
+        if (showGone) d.archived.forEach(function (p) { ac.appendChild(row(p, '', true)); });
+      }
+    }
+
+    function fields() {
+      return [
+        { key: 'name', type: 'text', label: 'Patient (short form)', required: true, caps: 'characters', placeholder: 'e.g. AB or first name' },
+        { key: 'lists', type: 'multi', label: 'On these lists', options: LISTS.map(function (L) { return [L[0], L[1]]; }) },
+        { key: 'dx', type: 'text', label: 'Diagnosis', placeholder: 'e.g. BA post Kasai' },
+        { key: 'concern', type: 'text', label: 'Why worried (shown on Active / Worried)' },
+        { key: 'result', type: 'text', label: 'Major result awaited (shown on Awaiting major result)', placeholder: 'e.g. Exome, liver biopsy, MRI' },
+        { key: 'resultWhen', type: 'date', label: 'Result expected' },
+        { key: 'listedWhen', type: 'date', label: 'Date listed for transplant' },
+        { key: 'pending', type: 'text', label: 'Pending' },
+        { key: 'followup', type: 'text', label: 'Follow-up' },
+        { key: 'notes', type: 'area', label: 'Notes (only shown here)' },
+      ];
+    }
+    function tidy(v, id) {
+      var p = { id: id, lists: LISTS.map(function (L) { return L[0]; }).filter(function (k) { return (v.lists || []).indexOf(k) >= 0; }),
+        resultWhen: day(v.resultWhen) ? v.resultWhen : '', listedWhen: day(v.listedWhen) ? v.listedWhen : '' };
+      TEXT.forEach(function (k) { p[k] = mask(v[k]); });
+      return p;
+    }
+    function add(list) {
+      I.sheet({
+        title: 'New patient', saveLabel: 'Add', fields: fields(), hint: 'Short forms only. No surnames, MRNs or dates of birth.',
+        value: { name: '', lists: list ? [list] : [], dx: '', concern: '', result: '', resultWhen: '', listedWhen: '', pending: '', followup: '', notes: '' },
+        save: function (v) { store.change(function (d) { fix(d).patients.push(tidy(v, I.uid())); }); },
+      });
+    }
+    function edit(p, gone) {
+      var from = gone ? 'archived' : 'patients', to = gone ? 'patients' : 'archived';
+      var actions = [{ label: gone ? 'Restore' : 'Archive', run: function () {
+        store.change(function (d) { fix(d); var i = find(d[from], p.id); if (i >= 0) d[to].push(d[from].splice(i, 1)[0]); });
+        I.toast((gone ? 'Restored ' : 'Archived ') + p.name, 'Undo', function () { store.undo(); });
+      } }];
+      if (gone) actions.unshift({ label: 'Delete', danger: true, run: function () {
+        store.change(function (d) { var i = find(fix(d).archived, p.id); if (i >= 0) d.archived.splice(i, 1); });
+        I.toast('Deleted ' + p.name, 'Undo', function () { store.undo(); });
+      } });
+      else actions.push(
+        // Up and down step past patients who share none of this patient's lists, so one tap always moves them on screen.
+        { label: '↑', run: function () { store.change(function (d) { I.move(d.patients, find(d.patients, p.id), -1, shares(p)); }); } },
+        { label: '↓', run: function () { store.change(function (d) { I.move(d.patients, find(d.patients, p.id), 1, shares(p)); }); } });
+      I.sheet({
+        title: gone ? 'Archived patient' : 'Patient', value: p, fields: fields(), actions: actions, focus: false,
+        hint: 'Short forms only. No surnames, MRNs or dates of birth.',
+        save: function (v) { store.change(function (d) { fix(d); var i = find(d[from], p.id); if (i >= 0) d[from][i] = tidy(v, p.id); }); },
+      });
+    }
+
+    tap($('more'), function () {
+      I.menu($('more'), [['Add a patient', function () { add(''); }], ['Undo last change', function () { store.undo(); }]]);
+    });
+    render();
+    store.load();
+  })();
+  </script>
+</body>
+</html>

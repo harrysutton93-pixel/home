@@ -9,6 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="theme-color" content="#efebe3" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex, nofollow">
   <title>Home</title>
   <link rel="apple-touch-icon" href="home-icon.png">
   <link rel="stylesheet" href="ipad.css">
@@ -192,7 +193,7 @@
 
     // The public copy (built by tools/publish_home.py) has no page switcher and no TTC alerts row:
     // those are the only two things that need the Mac.
-    var PUBLIC = window.HOME_PUBLIC === true;
+    var PUBLIC = window.HOME_PUBLIC === true && !I.cloud; // a device holding the key gets the full page on the public site too
     if (PUBLIC) { $('nav').hidden = true; $('ttcAlerts').hidden = true; }
     else I.nav($('nav'), 'home.html');
 
@@ -533,7 +534,7 @@
     }
     function loadAlerts() {
       // Through the Mac (ipad_server.py /api/ttc-alerts): the TTC address does not let a web page read it directly.
-      getJSON('/api/ttc-alerts', 25000).then(function (d) {
+      (I.cloud ? I.api('ttc').then(function (x) { return x.d; }) : getJSON('/api/ttc-alerts', 25000)).then(function (d) {
         if (!d || d.error) throw new Error('alerts');
         var el = clear($('ttcAlerts')), mine = (d.routes || []).filter(function (a) { return C.alertRoutes.indexOf(String(a.route)) >= 0; });
         var slow = mine.filter(function (a) { return /reduced speed/i.test(a.effectDesc || ''); });

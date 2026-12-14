@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-title" content="Money">
+  <meta name="theme-color" content="#efebe3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Money</title>
+  <link rel="apple-touch-icon" href="money-icon.png">
+  <link rel="stylesheet" href="ipad.css">
+  <!-- Money overview (4 Dec 2026; before that this page only redirected to the Google Sheet).
+       Reads money-data.json, a copy of the financial plan's numbers saved beside this page on the Mac.
+       The plan itself stays a Google Sheet. To refresh after the plan changes, a Claude session exports the sheet
+       as .xlsx and runs:  /usr/bin/python3 tools/money_snapshot.py <plan.xlsx> [<Money Updates.xlsx>]
+       Deliberately NOT a full-screen web app (no apple-mobile-web-app-capable), so the Home Screen icon opens in
+       Safari, where Harry is signed in to Google and "Open the detailed plan" can hand over to the Sheets app.
+       To point at a different copy of the plan, change PLAN and the gids below. -->
+  <style>
+    .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    .c4 { grid-column: span 4; } .c5 { grid-column: span 5; } .c6 { grid-column: span 6; } .c7 { grid-column: span 7; } .c8 { grid-column: span 8; } .c12 { grid-column: span 12; }
+    @media (max-width: 980px) { .c4, .c5, .c7, .c8 { grid-column: span 6; } .wide { grid-column: span 12; } }
+    @media (max-width: 640px) { .grid > * { grid-column: span 12 !important; } }
+    .open { font-size: 13px; font-weight: 800; padding: 8px 16px; border-radius: 999px; background: #1a7f4b; color: #fff; text-decoration: none; white-space: nowrap; }
+    .asof { font-size: 12px; color: var(--faint); white-space: nowrap; }
+    .asof.old { color: var(--bad); }
+    .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 640px) { .tiles { grid-template-columns: 1fr 1fr; } }
+    .tile { background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+    .tile .k { font-size: 11px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+    .tile .v { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; margin-top: 2px; }
+    .tile .d { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .tile.good .v { color: var(--good); }
+    .big { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; }
+    .big .of { font-size: 17px; font-weight: 700; color: var(--muted); letter-spacing: 0; }
+    .note { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.35; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+    th { font-size: 11px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); text-align: right; padding: 4px 6px; white-space: nowrap; }
+    td { padding: 6px 6px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+    th:first-child, td:first-child { text-align: left; padding-left: 2px; }
+    td:first-child { white-space: normal; font-weight: 600; }
+    td small { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+    tr.now td { background: var(--now-bg); }
+    tr.sum td { font-weight: 800; border-top: 2px solid var(--line); }
+    tr.dim td { color: var(--muted); }
+    .zero { color: var(--faint); }
+    .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; padding: 0 4px; }
+    .bar { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; margin: 5px 0 3px; }
+    .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+    .bar i.good { background: var(--good); } .bar i.over { background: var(--bad); }
+    .line { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 14px; }
+    .line + .line { border-top: 1px solid var(--line); }
+    .line b { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .line span small { display: block; font-size: 11px; color: var(--muted); }
+    .mini { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 12px 0 2px; }
+    .st { font-size: 11px; font-weight: 800; border-radius: 6px; padding: 2px 6px; background: var(--bg); color: var(--muted); white-space: nowrap; }
+    .st.todo { background: var(--draft-bg); color: var(--draft); }
+    .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .links a { font-size: 13px; font-weight: 700; color: var(--ink); text-decoration: none; background: var(--card); border-radius: 999px; padding: 8px 14px; }
+    .more { font-size: 12px; font-weight: 700; color: var(--accent); margin-top: 8px; display: inline-block; cursor: pointer; }
+    @media (max-width: 760px) { .top { flex-wrap: wrap; } .nav { order: 5; } }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h1>Money</h1>
+    <span class="asof" id="asof"></span>
+    <div class="grow"></div>
+    <a class="open" id="open" href="#" target="_blank" rel="noopener">Open the detailed plan</a>
+    <nav class="nav"><a href="home.html">Home</a><a href="week.html">Week</a><a href="patients.html">Patients</a><a href="research.html">Research</a><a href="hep.html">Hep Update</a><a class="on" href="money.html">Money</a></nav>
+  </div>
+  <div class="grid" id="grid"><div class="card c12"><div class="empty">Loading the plan…</div></div></div>
+  <div class="links" id="links"></div>
+
+  <script src="ipad.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var I = window.IPAD;
+    I.needKey();
+    Array.prototype.forEach.call(document.querySelectorAll('.nav a'), function (a) { a.href = a.getAttribute('href') + I.hash; });
+    var PLAN = '';
+    var BUDGET_GID = 699593415;
+    var TABS = [['Monthly Budget', BUDGET_GID], ['Monthly Expenses', 1703565081], ['Reimbursements', 155570090], ['Benefits', 1466058618],
+                ['Retirement', 922028855], ['Action checklist', 368171589], ['Overview', 526391964]];
+    var KEY = 'moneyData';
+    function tab(gid) { return PLAN + '?gid=' + gid + '#gid=' + gid; }
+    // The public copy of this page carries no sheet address: there it comes with the data (planUrl).
+    function links() {
+      var box = document.getElementById('links');
+      while (box.firstChild) box.removeChild(box.firstChild);
+      document.getElementById('open').hidden = !PLAN;
+      if (!PLAN) return;
+      document.getElementById('open').href = tab(BUDGET_GID);
+      TABS.forEach(function (t) {
+        var a = document.createElement('a');
+        a.textContent = t[0]; a.href = tab(t[1]); a.target = '_blank'; a.rel = 'noopener';
+        box.appendChild(a);
+      });
+    }
+    links();
+
+    function h(tag, cls, text) {
+      var el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text != null) el.textContent = text;
+      for (var i = 3; i < arguments.length; i++) if (arguments[i]) el.appendChild(arguments[i]);
+      return el;
+    }
+    function money(n, dash) {
+      if (n == null || isNaN(n)) return '';
+      if (dash && Math.abs(n) < 5) return '–'; // a few dollars of rounding in the plan's monthly thirds is nothing
+      var s = Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      return (n < -0.5 ? '−$' : '$') + s;
+    }
+    function short(n) { // e.g. $250K, $1.2M
+      if (n == null || isNaN(n)) return '';
+      var a = Math.abs(n);
+      return (n < 0 ? '−$' : '$') + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M' : a >= 1e4 ? Math.round(a / 1e3) + 'K' : Math.round(a).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+    }
+    function card(span, title, sub) {
+      var c = h('section', 'card ' + span), t = h('h2', null, title);
+      if (sub) { t.appendChild(h('span', 'grow')); t.appendChild(h('span', 'count', sub)); }
+      c.appendChild(t);
+      return c;
+    }
+    function table(heads, rows, classes) {
+      var t = h('table'), tr = h('tr');
+      heads.forEach(function (x) { tr.appendChild(h('th', null, x)); });
+      t.appendChild(h('thead', null, null, tr));
+      var b = h('tbody');
+      rows.forEach(function (r, i) {
+        var row = h('tr', classes && classes[i] || null);
+        r.forEach(function (x) {
+          if (x && x.nodeType) row.appendChild(h('td', null, null, x));
+          else { var td = h('td', (x === '–' || x === '$0') ? 'zero' : null); if (Array.isArray(x)) { td.textContent = x[0]; td.appendChild(h('small', null, x[1])); } else td.textContent = x == null ? '' : x; row.appendChild(td); }
+        });
+        b.appendChild(row);
+      });
+      t.appendChild(b);
+      return h('div', 'scroll', null, t);
+    }
+    function line(name, sub, value) {
+      var s = h('span', null, name);
+      if (sub) s.appendChild(h('small', null, sub));
+      return h('div', 'line', null, s, h('b', null, value));
+    }
+    function bar(frac, cls) {
+      var i = h('i', cls || null); i.style.width = Math.max(0, Math.min(100, frac * 100)) + '%';
+      return h('div', 'bar', null, i);
+    }
+    function monthsBetween(aKey, bKey) {
+      var a = aKey.split('-'), b = bKey.split('-');
+      return (b[0] - a[0]) * 12 + (b[1] - a[1]);
+    }
+
+    var ACCTS = [['tfsaH', "Harry's TFSA", /harry.*tfsa/i], ['rrspH', "Harry's RRSP", /harry.*rrsp/i], ['fhsaH', "Harry's FHSA", /harry.*fhsa/i],
+                 ['tfsaM', "Melissa's TFSA", /wife.*tfsa|melissa.*tfsa/i], ['rrspM', "Melissa's RRSP", /wife.*rrsp|melissa.*rrsp/i], ['fhsaM', "Melissa's FHSA", /wife.*fhsa|melissa.*fhsa/i],
+                 ['emerg', 'Emergency fund', /emergency/i]];
+
+    function render(d) {
+      var grid = document.getElementById('grid');
+      while (grid.firstChild) grid.removeChild(grid.firstChild);
+      var months = d.months || [];
+      // The current calendar month; if the plan has run out of months, the last one it has.
+      var now = new Date(), key = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-01';
+      var idx = 0;
+      months.forEach(function (m, i) { if (m.key <= key) idx = i; });
+      var m = months[idx];
+      if (!m) { grid.appendChild(h('div', 'card c12', null, h('div', 'err', 'The saved copy of the plan has no monthly table. Run tools/money_snapshot.py again.'))); return; }
+      var held = d.held || [];
+      function heldFor(rx) { for (var i = 0; i < held.length; i++) if (rx.test(held[i].name)) return held[i]; return null; }
+
+      // 1. This month
+      var c = card('c7 wide', 'This month', m.label);
+      var fixed = (m.rent || 0) + (m.childcare || 0) + (m.tuition || 0);
+      var tiles = h('div', 'tiles');
+      [['Coming in', money(m['in']), 'HSC ' + money(m.hsc) + ' · UHN ' + money(m.uhn) + ' · Melissa ' + money(m.melissa) + (m.refund ? ' · refund ' + money(m.refund) : ''), ''],
+       ['Saved', money(m.saved.total), 'into ' + ACCTS.filter(function (a) { return m.saved[a[0]]; }).length + ' accounts', ''],
+       ['Rent and fixed', money(fixed), 'rent ' + money(m.rent) + (m.tuition ? ' · tuition ' + money(m.tuition) : '') + (m.childcare ? ' · child care ' + money(m.childcare) : ''), ''],
+       ['Left to live on', money(m.available), d.spending && d.spending.budget ? 'budget for living ' + money(d.spending.budget - (d.spending.rentBudget || 0)) : '', 'good']
+      ].forEach(function (t) { tiles.appendChild(h('div', 'tile ' + t[3], null, h('div', 'k', t[0]), h('div', 'v', t[1]), h('div', 'd', t[2]))); });
+      c.appendChild(tiles);
+      if (m.phase) c.appendChild(h('div', 'note', 'Plan phase: ' + m.phase + '. Chequing should end the month near ' + money(m.bal.chequing) + ' if spending matches the plan.'));
+      grid.appendChild(c);
+
+      // 2. House
+      var hs = d.house || {};
+      c = card('c5 wide', 'House fund', hs.purchase ? 'target ' + hs.purchase : '');
+      if (hs.liquid != null) {
+        // What is there now (on the plan's figures) against the goal at purchase, source by source.
+        var cap = function (x) { return Math.min(60000, x || 0); };
+        var nowFor = function (name) {
+          var mel = /wife|melissa/i.test(name);
+          if (/rrsp/i.test(name)) return cap(mel ? m.bal.rrspM : m.bal.rrspH);
+          if (/fhsa/i.test(name)) return (mel ? m.bal.fhsaM : m.bal.fhsaH) || 0;
+          if (/tfsa/i.test(name)) return (mel ? m.bal.tfsaM : m.bal.tfsaH) || 0;
+          if (/chequing/i.test(name)) return m.bal.chequing || 0;
+          return 0;
+        };
+        var srcs = (hs.sources || []).filter(function (s) { return !s.extra && s.amount; });
+        var have = srcs.reduce(function (a, s) { return a + nowFor(s.name); }, 0);
+        var goal = hs.target || hs.liquid;
+        var left = hs.purchaseKey ? monthsBetween(key, hs.purchaseKey) : null;
+        var top = h('div', 'big', money(have));
+        top.appendChild(h('span', 'of', ' of ' + money(goal)));
+        c.appendChild(top);
+        c.appendChild(bar(have / goal, 'good'));
+        c.appendChild(h('div', 'note', Math.round(have / goal * 100) + '% of the ' + (hs.target ? 'target down payment' : 'down payment goal') + (left != null && left > 0 ? ', with ' + left + ' months to go' : '') + '. ' + money(Math.max(0, goal - have)) + ' still to build.'));
+        c.appendChild(h('div', 'mini', 'Now, of what the plan expects at purchase'));
+        srcs.forEach(function (s) {
+          var n = nowFor(s.name);
+          c.appendChild(line(s.name.replace(/Wife/g, 'Melissa').replace(/\s*\(incl\..*\)/, '').replace(' → HBP', ' (Home Buyers\' Plan)'), null, money(n) + ' of ' + money(s.amount)));
+          c.appendChild(bar(n / s.amount));
+        });
+        if (hs.target && hs.tfsaDraw != null) {
+          var tf = (hs.sources || []).filter(function (s) { return /tfsa/i.test(s.name); }).reduce(function (a, s) { return a + s.amount; }, 0);
+          c.appendChild(h('div', 'note', 'At purchase the RRSPs and FHSAs go in first; the TFSAs cover the rest: ' + money(hs.tfsaDraw) + ' of ' + money(tf) + ' drawn (' + Math.round(hs.tfsaDraw / tf * 100) + '%), leaving ' + money(tf - hs.tfsaDraw) + ' invested.'));
+        }
+        var pct = (hs.pct || []).map(function (p) { return Math.round(p.value * 100) + '% on ' + (p.name.match(/\$[\d.]+M/) || [''])[0]; }).join(' · ');
+        if (pct) c.appendChild(h('div', 'note', 'If every planned source were used (' + money(hs.liquid) + '): ' + pct + '.'));
+        var extra = (hs.sources || []).filter(function (s) { return s.extra; });
+        if (extra.length && hs.max) c.appendChild(h('div', 'note', 'Not counted: ' + extra.map(function (s) { return s.name.replace(/\s*\(if needed\)/i, '').toLowerCase() + ' ' + money(s.amount); }).join(', ') + ' (projected surplus, kept as reserve and closing costs). With it: ' + money(hs.max) + '.'));
+      } else c.appendChild(h('div', 'empty', 'No down payment projection in the saved copy.'));
+      grid.appendChild(c);
+
+      // 3. Where the money is
+      c = card('c7 wide', 'Where the money is', 'plan for end of ' + m.label);
+      var rows = [], cls = [];
+      ACCTS.forEach(function (a) {
+        var hd = heldFor(a[2]) || {}, room = m.room || {};
+        var rm = a[0] === 'emerg' ? '' : a[0].indexOf('fhsa') === 0 && Math.abs(room[a[0]] || 0) >= 5 ? money(room[a[0]]) + ' this yr' : money(room[a[0]], true);
+        rows.push([[a[1], [hd.where, hd.fund].filter(Boolean).join(' · ')], money(m.bal[a[0]]), money(m.saved[a[0]], true), rm]);
+        cls.push(null);
+      });
+      rows.push(['Savings and investments', money(m.bal.total), money(m.saved.total), '']); cls.push('sum');
+      rows.push([['Chequing (running)', 'surplus after savings, rent and planned spending'], money(m.bal.chequing), '', '']); cls.push('dim');
+      c.appendChild(table(['Account', 'Balance', 'Going in / mo', 'Room left'], rows, cls));
+      var extraLines = [];
+      if (d.pension && d.pension.monthly) extraLines.push('DC-RPP pension: ' + money(d.pension.monthly) + ' a month goes in (' + money(d.pension.you) + ' from pay, ' + money(d.pension.employer) + ' from SickKids), not counted above.');
+      var us = heldFor(/US |Empower/i);
+      if (us) extraLines.push(us.name + ': ' + (typeof us.balance === 'number' ? money(us.balance) : us.balance) + ', left untouched.');
+      extraLines.push('These are the plan\'s figures for what should be in each account, with 6% a year growth. They are not read from the banks.');
+      c.appendChild(h('div', 'note', extraLines.join(' ')));
+      grid.appendChild(c);
+
+      // 4. Year-end path
+      c = card('c5 wide', 'Where it should be', 'each December');
+      rows = []; cls = [];
+      months.forEach(function (x) {
+        var isDec = /-12-01$/.test(x.key), last = hs.purchaseKey && monthsBetween(x.key, hs.purchaseKey) === 1;
+        if ((isDec || x === m) && !(hs.purchaseKey && x.key >= hs.purchaseKey) && x.key >= m.key) {
+          rows.push([x === m && !isDec ? x.label + ' (now)' : x.label, money(x.bal.total), money(x.bal.chequing), money(x.bal.total + x.bal.chequing)]);
+          cls.push(x === m ? 'now' : null);
+        }
+      });
+      c.appendChild(table(['End of', 'Savings', 'Chequing', 'Together'], rows, cls));
+      c.appendChild(h('div', 'note', 'Up to the month before the house purchase. Savings = TFSAs, RRSPs, FHSAs and the emergency fund.'));
+      grid.appendChild(c);
+
+      // 5. Savings plan by phase
+      var phases = d.phases || [], cur = 0;
+      phases.forEach(function (p, i) { if (p.fromKey && p.fromKey <= key) cur = i; });
+      c = card('c12', 'Savings plan', 'per month, by phase');
+      rows = []; cls = [];
+      phases.forEach(function (p, i) {
+        if (i < cur) return;
+        var nm = p.name.split(' · ');
+        rows.push([[nm[0], nm[1] || ''], money(p.rrspH, true), money(p.fhsaH, true), money(p.tfsaH, true), money(p.rrspM, true), money(p.fhsaM, true), money(p.tfsaM, true), money(p.emerg, true), money(p.total)]);
+        cls.push(i === cur ? 'now' : null);
+      });
+      c.appendChild(table(['Phase', 'RRSP H', 'FHSA H', 'TFSA H', 'RRSP M', 'FHSA M', 'TFSA M', 'Emergency', 'Total'], rows, cls));
+      c.appendChild(h('div', 'note', 'Targets. Each one stops by itself when that account\'s contribution room runs out, and the emergency fund stops at its target. The final phase row is the one-time FHSA top-up in the purchase month.'));
+      grid.appendChild(c);
+
+      // 6. Next 12 months
+      c = card('c7 wide', 'Next 12 months');
+      rows = []; cls = [];
+      months.slice(idx, idx + 12).forEach(function (x, i) {
+        var fx = (x.rent || 0) + (x.childcare || 0) + (x.tuition || 0);
+        var flag = [x.refund ? 'tax refund' : '', x.tuition ? 'tuition' : ''].filter(Boolean).join(', ');
+        rows.push([flag ? [x.label, flag] : x.label, money(x['in']), money(x.saved.total), money(fx), money(x.available), money(x.bal.chequing)]);
+        cls.push(i === 0 ? 'now' : null);
+      });
+      c.appendChild(table(['Month', 'In', 'Saved', 'Fixed', 'To live on', 'Chequing'], rows, cls));
+      grid.appendChild(c);
+
+      // 7. Spending against budget
+      var sp = d.spending || {};
+      c = card('c5 wide', 'Spending', sp.budget ? 'budget ' + money(sp.budget) + ' a month' : '');
+      if (sp.months && sp.months.length) {
+        sp.months.forEach(function (x) {
+          var over = x.total - sp.budget;
+          c.appendChild(line(x.label, over > 0 ? money(over) + ' over' : money(-over) + ' under', money(x.total)));
+          c.appendChild(bar(x.total / (sp.budget * 1.4), over > 0 ? 'over' : 'good'));
+        });
+        var n = sp.months.length;
+        c.appendChild(h('div', 'mini', 'By category: budget, then average of ' + n + ' months'));
+        (sp.categories || []).forEach(function (k) {
+          var avg = k.actual.reduce(function (a, b) { return a + (b || 0); }, 0) / (k.actual.length || 1);
+          if (!k.budget && !avg) return;
+          c.appendChild(line(k.name.replace(/ And /g, ' and ').replace(/ & /g, ' and '), null, money(k.budget) + ' → ' + money(avg)));
+        });
+        c.appendChild(h('div', 'note', 'Totals include rent. Only months with every card statement entered are shown.'));
+      } else c.appendChild(h('div', 'empty', 'No complete month of spending yet.'));
+      grid.appendChild(c);
+
+      // 8. Retirement
+      var rt = d.retirement || {};
+      c = card('c6 wide', 'Retirement', 'rough, at 67');
+      if (rt.total) {
+        c.appendChild(h('div', 'big', money(rt.total)));
+        c.appendChild(h('div', 'note', 'estimated income a year before tax, in future dollars'));
+        (rt.income || []).forEach(function (x) { c.appendChild(line(x.name.replace(/\s*[—-]\s*primary pension vehicle/, '').replace(/Wife's/g, "Melissa's").replace(/^His/, "Harry's").replace(/you and wife/, 'both of you'), null, money(x.value))); });
+        c.appendChild(h('div', 'mini', 'Projected pots at retirement'));
+        (rt.assets || []).forEach(function (x) { if (typeof x.value === 'number') c.appendChild(line(x.name.replace(/\s*\(.*$/, '').replace(/^His/, "Harry's"), x.type, short(x.value))); });
+        var g = (rt.assumptions || []).filter(function (a) { return /growth rate assumption/i.test(a.name) && typeof a.value === 'number'; })[0];
+        c.appendChild(h('div', 'note', 'Assumes ' + (g ? Math.round(g.value * 100) + '% a year growth and ' : '') + 'a 4% drawdown. Nothing here is guaranteed: the pension is defined contribution. The Retirement tab of the plan has the working.'));
+      } else c.appendChild(h('div', 'empty', 'No retirement projection in the saved copy.'));
+      grid.appendChild(c);
+
+      // 9. Claims, funds and benefits
+      var cl = d.claims || {};
+      c = card('c6 wide', 'Claims and funds');
+      if (cl.funds || cl.pending) {
+        var owed = (cl.pending || []).filter(function (p) { return p.status === 'Submitted'; }).reduce(function (a, p) { return a + p.amount; }, 0);
+        var todo = (cl.pending || []).filter(function (p) { return p.status !== 'Submitted'; });
+        var tl = h('div', 'tiles'); tl.style.gridTemplateColumns = '1fr 1fr';
+        tl.appendChild(h('div', 'tile', null, h('div', 'k', 'Submitted, not yet paid'), h('div', 'v', money(owed)), h('div', 'd', 'SickKids ' + money(owed - (cl.sunLifeOwed || 0)) + ' · Sun Life ' + money(cl.sunLifeOwed || 0))));
+        tl.appendChild(h('div', 'tile', null, h('div', 'k', 'Still to submit'), h('div', 'v', money(todo.reduce(function (a, p) { return a + p.amount; }, 0))), h('div', 'd', todo.length + (todo.length === 1 ? ' claim' : ' claims'))));
+        c.appendChild(tl);
+        todo.forEach(function (p) { c.appendChild(line(p.what.replace(/\s*\(.*$/, ''), p.from, money(p.amount))); });
+        c.appendChild(h('div', 'mini', 'Funds left'));
+        (cl.funds || []).forEach(function (f) {
+          c.appendChild(line(f.name, money(f.used) + ' used or committed of ' + money(f.total), money(f.left)));
+          c.appendChild(bar(f.used / f.total));
+        });
+        if (cl.movingLeft != null) c.appendChild(line('Moving allowance', 'not yet used', money(cl.movingLeft)));
+        if ((cl.benefits || []).length) {
+          c.appendChild(h('div', 'mini', 'Sun Life used this year'));
+          cl.benefits.forEach(function (b) {
+            var who = [b.harryUsed ? 'Harry ' + money(b.harryUsed) + ' (' + money(b.harryLeft) + ' left)' : '', b.melissaUsed ? 'Melissa ' + money(b.melissaUsed) + ' (' + money(b.melissaLeft) + ' left)' : ''].filter(Boolean).join(' · ');
+            c.appendChild(line(b.name.replace(/ \/ .*$/, ''), who, 'limit ' + money(b.limit)));
+          });
+        }
+      } else c.appendChild(h('div', 'empty', 'Claims were not included in the saved copy.'));
+      grid.appendChild(c);
+
+      // 10. Goals and open actions
+      c = card('c5 wide', 'Goals');
+      (d.goals || []).forEach(function (g) { c.appendChild(line(g.goal, g.note, g.target)); });
+      grid.appendChild(c);
+      c = card('c7 wide', 'To do', (d.actions || []).length + ' open');
+      var acts = d.actions || [], shown = 0, rest = [];
+      acts.forEach(function (a) {
+        var row = line(a.action, [a.when, a.detail].filter(Boolean).join(' · '), a.priority || '');
+        if (shown < 8) { c.appendChild(row); shown++; } else { row.hidden = true; rest.push(row); c.appendChild(row); }
+      });
+      if (rest.length) {
+        var more = h('span', 'more', 'Show ' + rest.length + ' more');
+        more.addEventListener('click', function () { rest.forEach(function (r) { r.hidden = false; }); more.hidden = true; });
+        c.appendChild(more);
+      }
+      grid.appendChild(c);
+
+      var asof = document.getElementById('asof'), age = (Date.now() - d.at) / 86400000;
+      asof.textContent = 'Plan read ' + new Date(d.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (age > 21 ? ' (ask Claude to refresh)' : '');
+      asof.className = 'asof' + (age > 21 ? ' old' : '');
+    }
+
+    function fail(msg) {
+      var grid = document.getElementById('grid');
+      while (grid.firstChild) grid.removeChild(grid.firstChild);
+      grid.appendChild(h('div', 'card c12', null, h('div', 'err', msg)));
+    }
+    var shown = '';
+    function show(d, text) { if (text === shown) return; shown = text; if (d && d.planUrl && d.planUrl !== PLAN) { PLAN = d.planUrl; links(); } try { render(d); } catch (e) { fail('Could not draw the plan: ' + e.message); } }
+    try { var saved = localStorage.getItem(KEY); if (saved) show(JSON.parse(saved), saved); } catch (e) { /* no saved copy */ }
+    var lastTry = 0;
+    function load() {
+      lastTry = Date.now();
+      (I.cloud ? I.api('get', { name: 'money' }).then(function (x) { if (x.status !== 200 || !x.d.data) throw new Error('no copy'); return JSON.stringify(x.d.data); })
+        : fetch('money-data.json', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }))
+        .then(function (t) { var d = JSON.parse(t); try { localStorage.setItem(KEY, t); } catch (e) { /* full */ } show(d, t); })
+        .catch(function () { if (!shown) fail("Can't reach " + I.where + ", and no copy of the plan is saved on this device yet."); });
+    }
+    load();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - lastTry > 60000) load(); });
+  })();
+  // Keep a copy of the pages on this device, so they open when the Mac can't be reached (sw.js).
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+  </script>
+</body>
+</html>

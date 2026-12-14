@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Week">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#efebe3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Week</title>
+  <link rel="apple-touch-icon" href="week-icon.png">
+  <link rel="stylesheet" href="ipad.css">
+  <!-- iPad Home Screen app: the week plan. Written by hand (not generated from index.html any more).
+       The plan lives on the Mac in data/week.json (ipad_server.py); this page reads and edits it directly. -->
+  <style>
+    .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+    .col { border-radius: 12px; padding: 6px 6px 4px; min-height: 120px; display: flex; flex-direction: column; }
+    .col.now { background: var(--now-bg); box-shadow: inset 0 0 0 2px var(--accent); }
+    .col.past .it { opacity: 0.5; }
+    .dh { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px 6px; }
+    .dh b { font-size: 14px; font-weight: 800; }
+    .dh span { font-size: 12px; color: var(--muted); }
+    .col.now .dh b { color: var(--accent); }
+    .it { font-size: 14px; font-weight: 500; padding: 6px 7px; border-radius: 8px; background: var(--bg); margin-bottom: 4px; cursor: pointer; overflow-wrap: anywhere; line-height: 1.25; }
+    .col.now .it { background: var(--card); }
+    .it b { font-weight: 800; font-size: 12px; color: var(--muted); margin-right: 5px; white-space: nowrap; }
+    .it.eve { background: var(--eve-bg); color: var(--eve); }
+    .it.eve::before { content: "☾ "; font-size: 12px; }
+    .col .plus { margin-top: auto; align-self: stretch; color: var(--faint); font-size: 18px; font-weight: 600; padding: 2px 0 4px; border-radius: 8px; }
+    .lists { display: grid; grid-template-columns: 1.25fr 1fr 1.15fr 1fr; gap: 12px; margin-top: 12px; align-items: start; }
+    @media (max-width: 900px) { .lists { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 560px) { .lists { grid-template-columns: 1fr; } .days { grid-template-columns: repeat(2, 1fr); } }
+    .dayhead { font-size: 11px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); margin: 8px 4px 2px; }
+    .dayhead:first-child { margin-top: 0; }
+    .dayhead.now { color: var(--accent); }
+    .dayhead.late { color: var(--bad); }
+    .dayhead + .row { border-top: 0; }
+    .act { display: flex; gap: 8px; padding: 7px 4px; cursor: pointer; }
+    .act + .act { border-top: 1px solid var(--line); }
+    .act .star { width: 30px; flex: none; font-size: 20px; line-height: 22px; color: var(--line); text-align: center; margin: -7px 0 -7px -4px; padding: 7px 0; }
+    .act.on .star { color: #e8a317; }
+    .act .b { flex: 1; min-width: 0; }
+    .act .nm { font-size: 15px; font-weight: 700; }
+    .act .nx { margin-top: 2px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; line-height: 1.3; }
+    .act .nx.none { color: var(--faint); }
+    /* Patient lists (names only); the full lists are on patients.html */
+    .ptl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; cursor: pointer; }
+    @media (max-width: 900px) { .ptl { grid-template-columns: 1fr 1fr; } }
+    .ptl .g b { display: block; font-size: 11px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
+    .ptl .g.active b { color: var(--bad); }
+    .ptl .g span { display: inline-block; font-size: 14px; font-weight: 700; background: var(--bg); border-radius: 7px; padding: 3px 8px; margin: 0 4px 4px 0; }
+    .ptl .g i { font-style: normal; font-size: 13px; color: var(--faint); }
+    /* Going back and forward between weeks (13 Dec 2026) */
+    .wk { display: flex; align-items: center; gap: 4px; }
+    .wk .arrow { font-size: 22px; font-weight: 700; line-height: 1; padding: 4px 12px 6px; background: var(--bg); }
+    .wk .arrow:disabled { opacity: 0.25; }
+    .wk .arrow.fresh { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
+    .when { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin-left: 4px; }
+    .when.past { color: var(--faint); }
+    .startwk { grid-column: 1 / -1; padding: 28px 12px; text-align: center; color: var(--muted); font-size: 15px; }
+    .startwk button { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div class="wk"><button class="pill arrow" id="prev" aria-label="Previous week">‹</button><h1 id="title">Week</h1><button class="pill arrow" id="next" aria-label="Next week">›</button></div>
+    <span class="when" id="when"></span>
+    <span class="sub" id="today"></span>
+    <div class="grow"></div>
+    <span class="sync" id="sync"></span>
+    <nav class="nav" id="nav"></nav>
+    <button class="pill" id="more">•••</button>
+  </div>
+  <div class="notice" id="old" hidden><span class="grow">This is last week's plan.</span><button class="pill main" id="oldNew">Start new week</button></div>
+  <div class="notice" id="away" hidden><span class="grow" id="awayMsg"></span><button class="pill main" id="backNow">Back to this week</button></div>
+
+  <section class="card"><div class="days" id="days"><div class="empty">Loading…</div></div></section>
+
+  <div class="lists" id="lists">
+    <section class="card"><h2>To do <span class="count" id="nTodo"></span><span class="grow"></span><button class="add" data-add="todo">+</button></h2><div id="todo"></div></section>
+    <section class="card"><h2>Other <span class="count" id="nOther"></span><span class="grow"></span><button class="add" data-add="other">+</button></h2><div id="other"></div></section>
+    <section class="card"><h2>Research <span class="count" id="nStar"></span></h2><div id="active"></div></section>
+    <section class="card"><h2>Patients <span class="count" id="nPatients"></span><span class="grow"></span><button class="add" data-add="patients">+</button></h2><div id="patients"></div></section>
+  </div>
+
+  <section class="card" style="margin-top: 12px"><h2>Patient lists <span class="count" id="nPtl"></span><span class="grow"></span><a class="pill" href="patients.html" style="text-decoration: none; background: var(--bg)">Open</a></h2><div class="ptl" id="ptl"></div></section>
+
+  <script src="ipad.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var I = window.IPAD, $ = I.$, h = I.h, clear = I.clear, tap = I.tap;
+    var DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var STATUS = [[0, 'Not started'], [1, 'Started'], [2, 'In process'], [3, 'Complete']];
+    var LISTS = [['todo', 'To do'], ['other', 'Other'], ['patients', 'Patients']];
+    var LEAD_TIME = /^(\d{1,2}(?::\d{2})?\s*(?:am|pm)?(?:\s*[-–]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?)\s+(\S.*)$/i;
+
+    // One plan per week (13 Dec 2026): the Mac keeps data/weeks/<Monday>.json and lists them at /api/weeks.
+    // Each week shown gets its own saved copy here; only the one on screen is checked with the Mac.
+    var stores = {}, store = null, shown = '', follow = true; // follow: show the current week until ‹ › is used
+    var weeks = I.recall('ipad.weeks') || { weeks: [], current: '' }, seen = I.recall('ipad.weeksSeen') || [];
+    (function migrate() { // edits made under the old single-week copy, not yet sent: move them to their week
+      var old = I.recall('ipad.store.week');
+      if (old && old.dirty && old.data && old.data.weekOf && !I.recall('ipad.store.week-' + old.data.weekOf)) I.keep('ipad.store.week-' + old.data.weekOf, old);
+      try { localStorage.removeItem('ipad.store.week'); } catch (e) { /* ignore */ }
+    })();
+    function storeFor(d) {
+      if (!stores[d]) { var st = stores[d] = new I.Store('week-' + d, function () { if (st === store) render(); }); st.drop(); }
+      return stores[d];
+    }
+    function show(d, byHand) {
+      if (byHand) follow = false;
+      if (store) store.drop();
+      shown = d; store = storeFor(d); store.keepChecking();
+      render();
+      store.load();
+    }
+    function have(d) { return weeks.weeks.some(function (w) { return w.weekOf === d; }); }
+    function thisMonday() { return ymd(mondayFor(new Date())); }
+    function nowWeek() { return weeks.current || thisMonday(); }
+    function loadWeeks() {
+      return I.api('weeks').then(function (x) { if (x.status !== 200) throw new Error(x.status); return x.d; })
+        .then(function (d) {
+          weeks = d; I.keep('ipad.weeks', d);
+          if (follow && d.current && d.current !== shown) show(d.current); else render();
+        }).catch(function () { /* offline: the kept list is used */ });
+    }
+    var research = new I.Store('research', render); // every project is listed in the Research card; only its next step can be edited from here
+    I.onStatus = function () { I.syncLabel($('sync')); };
+    I.nav($('nav'), 'week.html');
+
+    function iso(s) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+    function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+    function midnight(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+    function between(a, b) { return Math.round((midnight(b) - midnight(a)) / 86400000); }
+    // Index of today in the plan's week: 0-6, -1 before it starts, 99 once it is over.
+    function todayIndex(w) {
+      var m = iso(w.weekOf);
+      if (!m) return (new Date().getDay() + 6) % 7;
+      var n = between(m, new Date());
+      return n > 6 ? 99 : n < 0 ? -1 : n;
+    }
+    function mondayFor(now) {
+      // Sat or Sun: the week about to start. Otherwise the week we are in.
+      var dow = (now.getDay() + 6) % 7;
+      return addDays(midnight(now), dow >= 5 ? 7 - dow : -dow);
+    }
+    function step(n) { var d = iso(shown); return d ? ymd(addDays(d, 7 * n)) : ''; }
+    function canGo(n) {
+      var t = step(n), list = weeks.weeks.map(function (w) { return w.weekOf; }), last = list.length ? list[list.length - 1] : nowWeek();
+      if (n < 0) return list.length > 0 && t >= list[0];
+      var lim = ymd(addDays(iso(last > nowWeek() ? last : nowWeek()), 7)); // one week past the last plan, to start it
+      return t <= lim;
+    }
+    function blank() { return { weekOf: ymd(mondayFor(new Date())), days: { Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [], Sun: [] }, todo: [], other: [], active: [], stars: [], patients: [] }; }
+    function fix(w) { // tolerate a hand-written file with a list missing
+      DAYS.forEach(function (k) { w.days = w.days || {}; w.days[k] = w.days[k] || []; });
+      ['todo', 'other', 'active', 'patients'].forEach(function (k) { w[k] = w[k] || []; });
+      // Stars: the research projects marked active this week (project ids; names also work).
+      // A plan written the old way (an "active" list, e.g. pulled from the Google Sheet) gives its starred projects.
+      if (!w.stars) {
+        w.stars = [];
+        w.active.forEach(function (a) { if (a.star) (a.projects || []).forEach(function (n) { if (w.stars.indexOf(n) < 0) w.stars.push(n); }); });
+      }
+      return w;
+    }
+    function starAt(w, p) { // index in w.stars of this project, by id or by name
+      var n = String(p.name || '').toLowerCase();
+      for (var i = 0; i < w.stars.length; i++) if (w.stars[i] === p.id || String(w.stars[i]).toLowerCase() === n) return i;
+      return -1;
+    }
+    function setStar(p, on) {
+      store.change(function (w) {
+        fix(w);
+        for (var i = starAt(w, p); i >= 0; i = starAt(w, p)) w.stars.splice(i, 1);
+        if (on) w.stars.push(p.id);
+      });
+    }
+    // Patients are first names or short forms only; a long number (an MRN slipping in) is never kept.
+    function mask(t) { return t.replace(/\d[\d\s-]{5,}\d/g, '•••'); }
+    function find(arr, id) { for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return i; return -1; }
+    function undoToast(msg) { I.toast(msg, 'Undo', function () { store.undo(); }); }
+
+    // ---------- patient lists, names only (the store belongs to patients.html) ----------
+    var PT_LISTS = [['active', 'Active / Worried'], ['cirrhotic', 'Cirrhotic'], ['result', 'Awaiting result'], ['listed', 'Listed'], ['rare', 'Rare / Complex']];
+    var pts = new I.Store('patients', renderPts);
+    function renderPts() {
+      var el = clear($('ptl')), d = pts.data(), all = (d && d.patients) || [];
+      $('nPtl').textContent = all.length ? String(all.length) : '';
+      PT_LISTS.forEach(function (L) {
+        var mine = all.filter(function (p) { return (p.lists || []).indexOf(L[0]) >= 0; });
+        var g = h('div', 'g ' + L[0], null, h('b', null, L[1] + (mine.length ? ' · ' + mine.length : '')));
+        mine.forEach(function (p) { g.appendChild(h('span', null, p.name)); });
+        if (!mine.length) g.appendChild(h('i', null, 'None'));
+        el.appendChild(g);
+      });
+      el.onclick = function () { location.href = 'patients.html'; };
+    }
+
+    // ---------- draw ----------
+    function render() {
+      if (!store) return;
+      var w = store.data(), now = new Date(), cur = nowWeek(), sm = iso(shown);
+      I.onStatus();
+      $('title').textContent = sm ? 'Week of ' + sm.getDate() + ' ' + MONTHS[sm.getMonth()] : 'Week';
+      $('today').textContent = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][now.getDay()] + ' ' + now.getDate() + ' ' + MONTHS[now.getMonth()];
+      var gap = sm && iso(cur) ? Math.round(between(iso(cur), sm) / 7) : 0;
+      $('when').textContent = gap === 0 ? '' : gap === 1 ? 'Next week' : gap === -1 ? 'Last week' : gap > 0 ? 'In ' + gap + ' weeks' : -gap + ' weeks ago';
+      $('when').className = 'when' + (gap < 0 ? ' past' : '');
+      $('prev').disabled = !canGo(-1);
+      $('next').disabled = !canGo(1);
+      // A week ahead that arrived since it was last looked at (e.g. a plan written from a photo) is marked on ›.
+      $('next').classList.toggle('fresh', weeks.weeks.some(function (x) { return x.weekOf > shown && seen.indexOf(x.weekOf) < 0; }));
+      if (have(shown) && seen.indexOf(shown) < 0) { seen.push(shown); I.keep('ipad.weeksSeen', seen); }
+      $('away').hidden = shown === cur;
+      $('awayMsg').textContent = gap < 0 ? 'A past week.' : 'A week ahead.';
+      if (!w) {
+        $('old').hidden = true;
+        $('lists').hidden = true;
+        var g = clear($('days'));
+        if (store.state === 'saved' && store.at) {
+          var box = h('div', 'startwk', 'No plan for this week yet.');
+          box.appendChild(h('br'));
+          box.appendChild(tap(h('button', 'pill main', 'Start this week…'), function () { newWeek(shown); }));
+          g.appendChild(box);
+        } else g.appendChild(h('div', 'empty', store.state === 'offline' ? "Can't reach " + I.where + ", and this week isn't kept on the iPad." : 'Loading…'));
+        return;
+      }
+      $('lists').hidden = false;
+      fix(w);
+      var mon = iso(w.weekOf), ti = todayIndex(w);
+      $('old').hidden = !(ti === 99 && shown === cur);
+
+      var grid = clear($('days'));
+      DAYS.forEach(function (k, i) {
+        var d = mon && addDays(mon, i);
+        var col = h('div', 'col' + (i === ti ? ' now' : i < ti ? ' past' : ''), null,
+          h('div', 'dh', null, h('b', null, k), h('span', null, d ? String(d.getDate()) : '')));
+        var items = w.days[k].filter(function (x) { return !x.evening; }).concat(w.days[k].filter(function (x) { return x.evening; }));
+        items.forEach(function (x) {
+          var m = LEAD_TIME.exec(x.text), el = h('div', 'it' + (x.evening ? ' eve' : ''));
+          if (m) el.appendChild(h('b', null, m[1]));
+          el.appendChild(document.createTextNode(m ? m[2] : x.text));
+          col.appendChild(tap(el, function () { editDay(k, x); }));
+        });
+        col.appendChild(tap(h('button', 'plus', '+'), function () { addDay(k); }));
+        grid.appendChild(col);
+      });
+
+      // To do, grouped by the day planned for it; earlier days with something unfinished are flagged.
+      var el = clear($('todo')), left = w.todo.filter(function (x) { return x.status !== 3; }).length;
+      $('nTodo').textContent = w.todo.length ? left + ' left' : '';
+      DAYS.concat(['']).forEach(function (k) {
+        var g = w.todo.filter(function (x) { return (x.day || '') === k; });
+        if (!g.length) return;
+        var i = k ? DAYS.indexOf(k) : -2, late = k && i < ti && g.some(function (x) { return x.status !== 3; });
+        el.appendChild(h('div', 'dayhead' + (i === ti ? ' now' : late ? ' late' : ''), !k ? 'Any day' : i === ti ? 'Today · ' + k : k + (late ? ' · not done' : '')));
+        g.forEach(function (x) { el.appendChild(row('todo', x)); });
+      });
+      if (!w.todo.length) el.appendChild(h('div', 'empty', 'Nothing yet. Tap + to add.'));
+
+      [['other', 'nOther'], ['patients', 'nPatients']].forEach(function (L) {
+        var box = clear($(L[0])), list = w[L[0]];
+        $(L[1]).textContent = list.length ? list.filter(function (x) { return x.status !== 3; }).length + ' left' : '';
+        list.forEach(function (x) { box.appendChild(row(L[0], x)); });
+        if (!list.length) box.appendChild(h('div', 'empty', 'Nothing yet. Tap + to add.'));
+      });
+
+      // Research: every project from the Research page, with its next step. Starred = active this week, shown first.
+      var act = clear($('active')), rd = research.data(), projects = (rd && rd.projects) || [];
+      var on = projects.filter(function (p) { return starAt(w, p) >= 0; });
+      $('nStar').textContent = on.length ? on.length + ' this week' : '';
+      on.concat(projects.filter(function (p) { return starAt(w, p) < 0; })).forEach(function (p) {
+        var star = starAt(w, p) >= 0;
+        var r = h('div', 'act' + (star ? ' on' : ''));
+        // The star marks it for this week (tap again to unmark); the text opens the next step.
+        r.appendChild(tap(h('div', 'star', '★'), function () { setStar(p, !star); }));
+        r.appendChild(h('div', 'b', null, h('div', 'nm', p.name), h('div', 'nx' + (p.next ? '' : ' none'), p.next || 'No next step set')));
+        act.appendChild(tap(r, function () { editResearch(p, star); }));
+      });
+      if (!projects.length) act.appendChild(h('div', 'empty', rd ? 'No projects yet. Add them on the Research page.' : 'Loading…'));
+    }
+
+    function row(list, x) {
+      var done = x.status === 3;
+      var r = h('div', 'row' + (done ? ' done' : x.status === 1 ? ' s1' : x.status === 2 ? ' s2' : ''));
+      // The box ticks it off (tap again to untick); the text opens the editor.
+      r.appendChild(tap(h('div', 'box'), function () {
+        store.change(function (w) { var i = find(w[list], x.id); if (i >= 0) w[list][i].status = done ? 0 : 3; });
+      }));
+      r.appendChild(tap(h('div', 'txt', null, h('div', 't', x.text), x.notes ? h('div', 'n', x.notes) : null), function () { editItem(list, x); }));
+      return r;
+    }
+
+    // ---------- editing ----------
+    var DAY_OPTS = DAYS.map(function (k) { return [k, k]; });
+
+    function addDay(k) {
+      I.sheet({
+        title: 'Add to the week', again: true, value: { text: '', day: k, evening: false },
+        fields: [{ key: 'text', type: 'text', required: true, placeholder: 'e.g. 10-12 Lecture' },
+          { key: 'day', type: 'chips', label: 'Day', options: DAY_OPTS },
+          { key: 'evening', type: 'toggle', text: '☾ Evening' }],
+        save: function (v) {
+          store.change(function (w) { w.days[v.day].push({ id: I.uid(), text: v.text.trim(), evening: v.evening }); });
+        },
+      });
+    }
+    function editDay(k, x) {
+      I.sheet({
+        title: k, value: { text: x.text, day: k, evening: !!x.evening },
+        fields: [{ key: 'text', type: 'text', required: true },
+          { key: 'day', type: 'chips', label: 'Day', options: DAY_OPTS },
+          { key: 'evening', type: 'toggle', text: '☾ Evening' }],
+        save: function (v) {
+          store.change(function (w) {
+            var i = find(w.days[k], x.id);
+            if (i < 0) return;
+            var it = w.days[k][i];
+            it.text = v.text.trim(); it.evening = v.evening;
+            if (v.day !== k) { w.days[k].splice(i, 1); w.days[v.day].push(it); }
+          });
+        },
+        actions: [
+          { label: 'Delete', danger: true, run: function () {
+            store.change(function (w) { var i = find(w.days[k], x.id); if (i >= 0) w.days[k].splice(i, 1); });
+            undoToast('Deleted "' + x.text + '"');
+          } },
+          { label: '↑', run: function () { store.change(function (w) { I.move(w.days[k], find(w.days[k], x.id), -1, function (o) { return !!o.evening === !!x.evening; }); }); } },
+          { label: '↓', run: function () { store.change(function (w) { I.move(w.days[k], find(w.days[k], x.id), 1, function (o) { return !!o.evening === !!x.evening; }); }); } },
+        ],
+      });
+    }
+
+    function itemFields(list) {
+      var f = [{ key: 'text', type: 'text', required: true }];
+      if (list === 'todo') f.push({ key: 'day', type: 'chips', label: 'Day I plan to do it', options: [['', 'Any day']].concat(DAY_OPTS) });
+      f.push({ key: 'status', type: 'chips', label: 'Status', options: STATUS });
+      if (list !== 'patients') f.push({ key: 'notes', type: 'text', label: 'Note', placeholder: 'Optional' });
+      return f;
+    }
+    function clean(list, v) {
+      var it = { text: list === 'patients' ? mask(v.text.trim()) : v.text.trim(), status: v.status || 0 };
+      if (list === 'todo') it.day = v.day || '';
+      if (list !== 'patients' && v.notes && v.notes.trim()) it.notes = v.notes.trim();
+      return it;
+    }
+    function addItem(list) {
+      var w = store.data(), ti = w ? todayIndex(w) : -1;
+      I.sheet({
+        title: 'Add · ' + (list === 'todo' ? 'To do' : list === 'other' ? 'Other' : 'Patients'), again: true,
+        value: { text: '', day: list === 'todo' && ti >= 0 && ti < 7 ? DAYS[ti] : '', status: 0, notes: '' },
+        fields: itemFields(list).filter(function (f) { return f.key !== 'status'; }),
+        hint: list === 'patients' ? 'First names or short forms only.' : null,
+        save: function (v) {
+          store.change(function (w) { var it = clean(list, v); it.id = I.uid(); w[list].push(it); });
+        },
+      });
+    }
+    function editItem(list, x) {
+      var fields = itemFields(list);
+      fields.push({ key: 'list', type: 'chips', label: 'List', options: LISTS });
+      var same = function (o) { return list !== 'todo' || (o.day || '') === (x.day || ''); };
+      I.sheet({
+        title: list === 'todo' ? 'To do' : list === 'other' ? 'Other' : 'Patients',
+        value: { text: x.text, day: x.day || '', status: x.status || 0, notes: x.notes || '', list: list },
+        fields: fields,
+        save: function (v) {
+          store.change(function (w) {
+            var i = find(w[list], x.id);
+            if (i < 0) return;
+            var it = clean(v.list, v);
+            it.id = x.id;
+            if (v.list === list) w[list][i] = it; else { w[list].splice(i, 1); w[v.list].push(it); }
+          });
+        },
+        actions: [
+          { label: 'Delete', danger: true, run: function () {
+            store.change(function (w) { var i = find(w[list], x.id); if (i >= 0) w[list].splice(i, 1); });
+            undoToast('Deleted "' + x.text + '"');
+          } },
+          { label: '↑', run: function () { store.change(function (w) { I.move(w[list], find(w[list], x.id), -1, same); }); } },
+          { label: '↓', run: function () { store.change(function (w) { I.move(w[list], find(w[list], x.id), 1, same); }); } },
+        ],
+      });
+    }
+
+    // A project in the Research card: star it for this week, or rewrite its next step (saved to the Research page).
+    function editResearch(p, star) {
+      I.sheet({
+        title: p.name, focus: false, value: { next: p.next || '', star: star },
+        fields: [{ key: 'next', type: 'text', label: 'Next step', placeholder: 'No next step set' },
+          { key: 'star', type: 'toggle', text: '★ Active this week' }],
+        hint: 'Stage, due date, notes and new projects are on the Research page.',
+        save: function (v) {
+          var next = v.next.trim();
+          if (next !== (p.next || '')) research.change(function (d) { var i = find(d.projects || [], p.id); if (i >= 0) d.projects[i].next = next; });
+          if (v.star !== star) setStar(p, v.star);
+        },
+      });
+    }
+
+    // ---------- new week ----------
+    // Starts a new week as its own plan; the week it carries over from stays as it was (go back with ‹).
+    function newWeek(target) {
+      // Carry over from the shown week, or (starting an empty week) from the latest plan before it.
+      var src = store.data(), from = shown;
+      if (!src) {
+        var before = weeks.weeks.filter(function (x) { return x.weekOf < shown; });
+        from = before.length ? before[before.length - 1].weekOf : '';
+        src = from ? storeFor(from).data() : null;
+        if (from && !src) { storeFor(from).load().then(function () { if (storeFor(from).data()) newWeek(target); }); return; }
+      }
+      src = fix(JSON.parse(JSON.stringify(src || blank())));
+      var next = mondayFor(new Date()), cur = iso(src.weekOf);
+      if (typeof target === 'string') next = iso(target);
+      else if (cur && between(cur, next) <= 0) next = addDays(cur, 7); // already on this week: offer the one after
+      I.sheet({
+        title: 'Start a new week', saveLabel: 'Start', focus: false,
+        value: { weekOf: ymd(next), todo: true, other: true, stars: true, patients: true },
+        fields: [{ key: 'weekOf', type: 'date', label: 'Monday of the new week' },
+          { key: 'todo', type: 'toggle', label: 'Carry over', text: 'Unfinished to-dos' },
+          { key: 'other', type: 'toggle', text: 'Unfinished Other' },
+          { key: 'stars', type: 'toggle', text: 'Research stars' },
+          { key: 'patients', type: 'toggle', text: 'Unfinished patients' }],
+        hint: (from ? 'Carried over from the week of ' + iso(from).getDate() + ' ' + MONTHS[iso(from).getMonth()] + ', which is kept as it is. ' : '') + 'Finished items are dropped.',
+        save: function (v) {
+          var d = iso(v.weekOf);
+          if (!d) return false;
+          d = ymd(addDays(d, -((d.getDay() + 6) % 7))); // any day picked: use that week's Monday
+          var st = storeFor(d);
+          if (have(d) || st.data()) { show(d, true); I.toast('That week already has a plan.'); return; }
+          var w = src, n = blank();
+          n.weekOf = d;
+          if (v.todo) n.todo = w.todo.filter(function (x) { return x.status !== 3; }).map(function (x) { x.day = ''; return x; });
+          if (v.other) n.other = w.other.filter(function (x) { return x.status !== 3; });
+          if (v.stars) n.stars = w.stars.slice();
+          if (v.patients) n.patients = w.patients.filter(function (x) { return x.status !== 3; });
+          st.set(n);
+          weeks.weeks.push({ weekOf: d, items: 0 });
+          weeks.weeks.sort(function (a, b) { return a.weekOf < b.weekOf ? -1 : 1; });
+          show(d, true);
+          setTimeout(loadWeeks, 1500);
+          I.toast('Week of ' + iso(d).getDate() + ' ' + MONTHS[iso(d).getMonth()] + ' started.');
+        },
+      });
+    }
+
+    // The Sunday photo still works: the "Week Plan" Claude Project writes the Google Sheet, and this pulls it in.
+    function pullSheet() {
+      I.toast('Pulling the Week Plan sheet… (can take a minute)', null, null, 120000);
+      I.api('import', { name: 'week' })
+        .then(function (x) { return x.d || {}; })
+        .then(function (d) {
+          if (d.error) throw new Error(d.error);
+          I.toast('Week Plan sheet pulled in.');
+          follow = true;
+          loadWeeks().then(function () { if (d.week) show(d.week); });
+        })
+        .catch(function (e) { I.toast('Could not pull the sheet: ' + (e.message || e)); });
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-add]'), function (b) {
+      tap(b, function () { addItem(b.getAttribute('data-add')); });
+    });
+    tap($('oldNew'), function () { newWeek(); });
+    tap($('prev'), function () { if (canGo(-1)) show(step(-1), true); });
+    tap($('next'), function () { if (canGo(1)) show(step(1), true); });
+    tap($('backNow'), function () { follow = true; show(nowWeek()); });
+    // Swipe the day grid sideways to change week.
+    (function () {
+      var x0 = 0, y0 = 0, el = $('days');
+      el.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+      el.addEventListener('touchend', function (e) {
+        var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+        if (Math.abs(dx) > 70 && Math.abs(dy) < 50) { var n = dx < 0 ? 1 : -1; if (canGo(n)) show(step(n), true); }
+      }, { passive: true });
+    })();
+    // New weeks (a plan added from a photo, or on another device) are picked up whenever the page is refreshed,
+    // comes back to the front, or every 2 minutes.
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) loadWeeks(); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) loadWeeks(); });
+    setInterval(function () { if (!document.hidden) loadWeeks(); }, 120000);
+    tap($('more'), function () {
+      I.menu($('more'), [['Start a new week…', newWeek], ['Pull from the Google Sheet', pullSheet], ['Undo last change', function () { store.undo(); }]]);
+    });
+
+    // week.html#2026-11-30 opens on that week.
+    var asked = /^#(\d{4}-\d{2}-\d{2})$/.exec(location.hash);
+    var ad = asked && iso(asked[1]);
+    if (ad) show(ymd(addDays(ad, -((ad.getDay() + 6) % 7))), true);
+    else show(nowWeek());
+    loadWeeks();
+    research.load();
+    renderPts();
+    pts.load();
+    // The day changes at midnight: redraw so "today" moves on.
+    // When "this week" changes (Saturday brings the coming week, if it has a plan), follow it unless ‹ › was used.
+    setInterval(function () { if (!document.hidden && !document.querySelector('.back')) render(); }, 60000);
+  })();
+  </script>
+</body>
+</html>

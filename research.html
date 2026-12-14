@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Research">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#efebe3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Research</title>
+  <link rel="apple-touch-icon" href="research-icon.png">
+  <link rel="stylesheet" href="ipad.css">
+  <!-- iPad Home Screen app: the Research tab from the old frame dashboard, editable.
+       Projects live on the Mac in data/research.json (ipad_server.py). Citations (OpenAlex), lab papers (PubMed)
+       and research funds (Money Updates sheet) are fetched by the Mac in the background and served from its copy. -->
+  <style>
+    .pj { display: grid; grid-template-columns: minmax(120px, 1.1fr) 92px minmax(0, 2.4fr) minmax(70px, 0.8fr) minmax(90px, 1.1fr) 34px; gap: 10px; align-items: start; padding: 9px 6px; border-radius: 10px; cursor: pointer; }
+    .pj + .pj { border-top: 1px solid var(--line); }
+    .pj.head { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); padding-top: 0; padding-bottom: 5px; cursor: default; }
+    .pj .nm { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+    .pj .nx { font-size: 15px; overflow-wrap: anywhere; }
+    .pj .nt { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+    .pj .du, .pj .wa { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+    .pj .wa.you { color: var(--faint); }
+    .pj .op { font-size: 12px; font-weight: 800; width: 24px; height: 24px; border-radius: 50%; background: var(--bg); display: flex; align-items: center; justify-content: center; justify-self: end; }
+    @media (max-width: 760px) {
+      .pj { grid-template-columns: minmax(0, 1fr) 92px 34px; }
+      .pj.head { display: none; }
+      .pj .nx { grid-column: 1 / -1; grid-row: 2; }
+      .pj .du, .pj .wa { grid-row: 3; }
+      .pj .wa { grid-column: 2 / -1; }
+      .pj .op { grid-row: 1; grid-column: 3; }
+    }
+    .arch { font-size: 13px; font-weight: 700; color: var(--muted); padding: 10px 6px 2px; }
+    .pj.gone .nm, .pj.gone .nx { color: var(--faint); }
+    .side { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 12px; margin-top: 12px; align-items: start; }
+    @media (max-width: 900px) { .side { grid-template-columns: 1fr 1fr; } .side .labs { grid-column: 1 / -1; } }
+    @media (max-width: 560px) { .side { grid-template-columns: 1fr; } }
+    .cite-top { display: flex; align-items: flex-end; gap: 14px; }
+    .big { font-size: 38px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+    .note { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .bars { display: flex; gap: 6px; align-items: flex-end; margin-left: auto; }
+    .bars div { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--faint); }
+    .bars i { width: 16px; background: var(--accent); border-radius: 3px 3px 0 0; display: block; min-height: 2px; }
+    .mini { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); margin: 12px 0 2px; }
+    .lit { display: block; padding: 7px 0; text-decoration: none; color: inherit; }
+    .lit + .lit { border-top: 1px solid var(--line); }
+    .lit .t { font-size: 14px; font-weight: 600; line-height: 1.28; }
+    .lit .m { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .fund { padding: 6px 0; }
+    .fund + .fund { border-top: 1px solid var(--line); padding-top: 9px; }
+    .fund .ft { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; }
+    .bar { height: 7px; border-radius: 4px; background: var(--bg); margin: 6px 0 4px; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+    .bar i.over { background: var(--bad); }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+    .tab { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 5px 10px; border-radius: 999px; }
+    .tab.on { background: var(--ink); color: var(--card); }
+    .tab .n { margin-left: 5px; opacity: 0.7; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h1>Research</h1>
+    <span class="sub" id="sum"></span>
+    <div class="grow"></div>
+    <span class="sync" id="sync"></span>
+    <nav class="nav" id="nav"></nav>
+    <button class="pill" id="more">•••</button>
+  </div>
+
+  <section class="card">
+    <h2>Projects <span class="grow"></span><button class="add" id="addProj">+</button></h2>
+    <div id="proj"><div class="empty">Loading…</div></div>
+  </section>
+
+  <div class="side">
+    <section class="card"><h2>Citations</h2><div id="cite"><div class="empty">Loading…</div></div></section>
+    <section class="card"><h2>Research funds</h2><div id="funds"><div class="empty">Loading…</div></div></section>
+    <section class="card labs"><h2>New from the labs <span class="count">last 30 days</span></h2><div class="tabs" id="labTabs"></div><div id="labList"><div class="empty">Loading…</div></div></section>
+  </div>
+
+  <script src="ipad.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var I = window.IPAD, $ = I.$, h = I.h, clear = I.clear, tap = I.tap;
+    var STAGES = ['Idea', 'Setup', 'Analysis', 'Draft', 'Submitted', 'Revision', 'Accepted', 'Other'];
+    var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    var store = new I.Store('research', render);
+    I.onStatus = function () { I.syncLabel($('sync')); };
+    I.nav($('nav'), 'research.html');
+    var showGone = false, labTab = null;
+    var extras = I.recall('ipad.extras') || {};
+
+    function find(arr, id) { for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return i; return -1; }
+    function dollars(n) {
+      if (n == null || isNaN(n)) return '–';
+      return (n < 0 ? '−$' : '$') + String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    }
+
+    // ---------- projects ----------
+    function render() {
+      var d = store.data();
+      I.onStatus();
+      if (!d) return;
+      d.projects = d.projects || []; d.archived = d.archived || [];
+      var el = clear($('proj'));
+      $('sum').textContent = d.projects.length + ' projects';
+      el.appendChild(h('div', 'pj head', null, h('span', null, 'Project'), h('span', null, 'Stage'), h('span', null, 'Next step'),
+        h('span', null, 'Due'), h('span', null, 'Waiting on'), h('span', null, '')));
+      d.projects.forEach(function (p) { el.appendChild(line(p, false)); });
+      if (!d.projects.length) el.appendChild(h('div', 'empty', 'No projects yet. Tap + to add one.'));
+      if (d.archived.length) {
+        el.appendChild(tap(h('div', 'arch', (showGone ? '▾ ' : '▸ ') + 'Archived (' + d.archived.length + ')'), function () { showGone = !showGone; render(); }));
+        if (showGone) d.archived.forEach(function (p) { el.appendChild(line(p, true)); });
+      }
+    }
+    function line(p, gone) {
+      var el = h('div', 'pj' + (gone ? ' gone' : ''), null,
+        h('div', 'nm', p.name),
+        h('div', null, null, p.stage ? h('span', 'stage ' + p.stage.toLowerCase(), p.stage) : null),
+        h('div', 'nx', null, h('div', null, p.next || (gone ? '' : 'No next step set')), p.notes ? h('div', 'nt', p.notes) : null),
+        h('div', 'du', p.due || ''),
+        h('div', 'wa' + (p.waiting ? '' : ' you'), p.waiting || (gone ? '' : 'me')),
+        p.open ? h('div', 'op', String(p.open)) : h('div'));
+      return tap(el, function () { edit(p, gone); });
+    }
+    function fields() {
+      return [
+        { key: 'name', type: 'text', label: 'Project', required: true, caps: 'words' },
+        { key: 'stage', type: 'chips', label: 'Stage', options: STAGES.map(function (s) { return [s, s]; }) },
+        { key: 'next', type: 'text', label: 'Next step' },
+        { key: 'due', type: 'text', label: 'Due', placeholder: 'e.g. Before January' },
+        { key: 'waiting', type: 'text', label: 'Waiting on', placeholder: 'Blank = me', caps: 'words' },
+        { key: 'open', type: 'number', label: 'Open steps' },
+        { key: 'notes', type: 'area', label: 'Notes' },
+      ];
+    }
+    function tidy(v, id) {
+      return { id: id, name: v.name.trim(), stage: v.stage || '', next: (v.next || '').trim(), due: (v.due || '').trim(),
+        waiting: (v.waiting || '').trim(), open: Math.max(0, parseInt(v.open, 10) || 0), notes: (v.notes || '').trim() };
+    }
+    function add() {
+      I.sheet({
+        title: 'New project', value: { name: '', stage: 'Idea', next: '', due: '', waiting: '', open: 0, notes: '' }, fields: fields(), saveLabel: 'Add',
+        save: function (v) { store.change(function (d) { d.projects.push(tidy(v, I.uid())); }); },
+      });
+    }
+    function edit(p, gone) {
+      var from = gone ? 'archived' : 'projects', to = gone ? 'projects' : 'archived';
+      var actions = [
+        { label: gone ? 'Restore' : 'Archive', run: function () {
+          store.change(function (d) { var i = find(d[from], p.id); if (i >= 0) d[to].push(d[from].splice(i, 1)[0]); });
+          I.toast((gone ? 'Restored ' : 'Archived ') + p.name, 'Undo', function () { store.undo(); });
+        } },
+      ];
+      if (gone) actions.unshift({ label: 'Delete', danger: true, run: function () {
+        store.change(function (d) { var i = find(d.archived, p.id); if (i >= 0) d.archived.splice(i, 1); });
+        I.toast('Deleted ' + p.name, 'Undo', function () { store.undo(); });
+      } });
+      else actions.push(
+        { label: '↑', run: function () { store.change(function (d) { I.move(d.projects, find(d.projects, p.id), -1); }); } },
+        { label: '↓', run: function () { store.change(function (d) { I.move(d.projects, find(d.projects, p.id), 1); }); } });
+      I.sheet({
+        title: gone ? 'Archived project' : 'Project', value: p, fields: fields(), actions: actions, focus: false,
+        save: function (v) { store.change(function (d) { var i = find(d[from], p.id); if (i >= 0) d[from][i] = tidy(v, p.id); }); },
+      });
+    }
+
+    // ---------- citations, funds, lab papers (the Mac's copy) ----------
+    function part(el, slot, what) {
+      clear(el);
+      if (!slot || !slot.data) { el.appendChild(h('div', slot && slot.error ? 'err' : 'empty', slot && slot.error ? what + ': ' + slot.error : 'Loading…')); return null; }
+      return slot.data;
+    }
+    function link(url, title, meta) {
+      var a = h('a', 'lit', null, h('div', 't', title), h('div', 'm', meta));
+      a.href = url; a.target = '_blank'; a.rel = 'noopener';
+      return a;
+    }
+    function renderExtras() {
+      var c = part($('cite'), extras.cites, 'OpenAlex'), ce = $('cite');
+      if (c) {
+        var bars = h('div', 'bars'), mx = Math.max.apply(null, (c.byYear || []).map(function (y) { return y.n; }).concat([1]));
+        (c.byYear || []).forEach(function (y) {
+          var i = h('i'); i.style.height = Math.round(y.n / mx * 44) + 'px';
+          bars.appendChild(h('div', null, null, h('span', null, String(y.n)), i, h('span', null, "'" + String(y.y).slice(2))));
+        });
+        ce.appendChild(h('div', 'cite-top', null, h('div', null, null, h('div', 'big', String(c.total)),
+          h('div', 'note', '+' + c.last30 + ' in the last 30 days · h\u2011index\u00a0' + c.h)), bars));
+        ce.appendChild(h('div', 'mini', 'Latest citing papers'));
+        (c.recent || []).slice(0, 4).forEach(function (w) { ce.appendChild(link(w.url, w.title, (w.journal || '') + (w.date ? ' · ' + w.date : ''))); });
+      }
+      var f = part($('funds'), extras.funds, 'Funds'), fe = $('funds');
+      if (f) {
+        f.forEach(function (x) {
+          var end = /^(\d{4})-(\d{2})/.exec(x.end || '');
+          var box = h('div', 'fund', null, h('div', 'ft', null, h('span', null, x.name), h('b', null, x.total ? dollars(x.left) + ' left' : '')));
+          if (x.total) {
+            var i = h('i', x.used > 0.9 ? 'over' : null); i.style.width = Math.max(0, Math.min(1, x.used || 0)) * 100 + '%';
+            box.appendChild(h('div', 'bar', null, i));
+            box.appendChild(h('div', 'note', Math.round((x.used || 0) * 100) + '% of ' + dollars(x.total) + ' used' + (end ? ' · ends ' + MONTHS[+end[2] - 1] + ' ' + end[1] : '')));
+          } else box.appendChild(h('div', 'note', 'No total set in Money Updates › Research Funds'));
+          fe.appendChild(box);
+        });
+        fe.appendChild(h('div', 'note', 'From the Money Updates sheet (edit amounts there).'));
+      }
+      var l = part($('labList'), extras.labs, 'PubMed'), tabs = clear($('labTabs'));
+      if (l) {
+        var all = l.tabs || [];
+        if (!labTab || !all.some(function (t) { return t.key === labTab; })) labTab = (all.filter(function (t) { return t.items.length; })[0] || all[0] || {}).key;
+        all.forEach(function (t) {
+          tabs.appendChild(tap(h('button', 'tab' + (t.key === labTab ? ' on' : ''), t.name, t.count ? h('span', 'n', String(t.count)) : null), function () { labTab = t.key; renderExtras(); }));
+        });
+        var t = all.filter(function (x) { return x.key === labTab; })[0];
+        if (t && t.error) $('labList').appendChild(h('div', 'err', t.error));
+        else if (t && !t.items.length) $('labList').appendChild(h('div', 'empty', 'Nothing new in the last ' + t.days + ' days'));
+        else if (t) t.items.slice(0, 6).forEach(function (a) {
+          $('labList').appendChild(link('https://pubmed.ncbi.nlm.nih.gov/' + encodeURIComponent(a.pmid) + '/', a.title, a.journal + (a.date ? ' · ' + a.date : '') + (a.authors ? ' · ' + a.authors : '')));
+        });
+      }
+    }
+    var tries = 0, queue = [];
+    function loadExtras(force, part) {
+      I.api('extras', { refresh: !!force, part: part || '' })
+        .then(function (r) {
+          var x = r.d;
+          if (r.status !== 200 || !x) return;
+          extras = x; I.keep('ipad.extras', x); renderExtras();
+          if (I.cloud) {
+            // Google does not fetch in the background: ask for each part that is due, one after another.
+            if (!part) queue = (x.stale || []).slice();
+            if (queue.length) loadExtras(false, queue.shift());
+          }
+          // The Mac is fetching something in the background: look again shortly.
+          else if ((x.refreshing || []).length && tries++ < 12) setTimeout(loadExtras, 5000); else tries = 0;
+        })
+        .catch(function () { /* keep showing the copy on the iPad */ });
+    }
+
+    function pullSheet() {
+      I.toast('Pulling the Research Projects sheet…', null, null, 120000);
+      I.api('import', { name: 'research' })
+        .then(function (x) { return x.d || {}; })
+        .then(function (d) { if (d.error) throw new Error(d.error); I.toast('Research Projects sheet pulled in.'); store.load(); })
+        .catch(function (e) { I.toast('Could not pull the sheet: ' + (e.message || e)); });
+    }
+
+    tap($('addProj'), add);
+    tap($('more'), function () {
+      I.menu($('more'), [['Refresh citations, funds and papers', function () { loadExtras(true); }],
+        ['Replace projects from the Google Sheet', pullSheet], ['Undo last change', function () { store.undo(); }]]);
+    });
+
+    render();
+    renderExtras();
+    store.load();
+    loadExtras();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) loadExtras(); });
+  })();
+  </script>
+</body>
+</html>

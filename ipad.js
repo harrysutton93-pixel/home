@@ -1,6 +1,8 @@
-// Shared by week.html and research.html: the saved copy on the Mac (ipad_server.py), the editor sheet, toasts.
-// Each page paints at once from the copy kept on the iPad, then checks the Mac. Edits are kept on the iPad
-// first and sent straight away; if the Mac can't be reached they are sent when it can.
+// Shared by the iPad pages: where the data lives, the saved copy, the editor sheet, toasts.
+// Each page paints at once from the copy kept on the iPad, then checks the saved copy. Edits are kept on the iPad
+// first and sent straight away; if the saved copy can't be reached they are sent when it can.
+// Since 14 Dec 2026 the saved copy is in Google Drive (apps-script-store/Code.gs) when the device holds a key,
+// because the hospital network blocks Tailscale. Without a key it is the Mac (ipad_server.py), as before.
 (function () {
   'use strict';
   var I = window.IPAD = {};
@@ -22,6 +24,68 @@
   I.keep = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode or full */ } };
   I.tap = function (el, fn) { el.addEventListener('click', function (e) { e.stopPropagation(); fn(e); }); return el; };
 
+  // ---------- where the data lives ----------
+  // The key is "<Google web app id>.<secret>". It arrives once in the page address (#k=...) or is pasted into the
+  // box below, and is then kept on the device. It is in no file on the public site.
+  function readKey(text) { var m = /(?:^|[#&?=\s])([\w-]{30,})\.([\w-]{20,})\s*$/.exec(String(text || '').trim()); return m ? { id: m[1], key: m[2] } : null; }
+  var CLOUD = (function () {
+    var got = /[#&]k=/.test(location.hash || '') ? readKey(location.hash) : null;
+    if (got) I.keep('ipad.cloud', got);
+    var c = got || I.recall('ipad.cloud');
+    return c && c.id && c.key ? c : null;
+  })();
+  var LOCAL = /^(localhost|127\.0\.0\.1)$|\.ts\.net$/.test(location.hostname);
+  I.cloud = !!CLOUD;
+  I.where = CLOUD ? 'Google' : 'the Mac';
+  I.hash = CLOUD ? '#k=' + CLOUD.id + '.' + CLOUD.key : ''; // carried on the links between pages, so any page added to the Home Screen has it
+
+  // I.api(op, body) -> Promise of { status, d }.  op: get, put, weeks, extras, ttc, import.
+  I.api = function (op, body) {
+    body = body || {};
+    if (CLOUD) {
+      var send = { k: CLOUD.key, op: op };
+      for (var f in body) send[f] = body[f];
+      // Sent as plain text so the browser asks Google directly, without a permission round trip first.
+      return fetch('https://script.google.com/macros/s/' + CLOUD.id + '/exec', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(send), cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (j) { if (j.status === 403) I.askKey('That key was not accepted.'); return { status: j.status, d: j.body }; });
+    }
+    var json = { 'Content-Type': 'application/json' }, url, opt = { cache: 'no-store' };
+    if (op === 'get') url = '/api/store/' + body.name;
+    else if (op === 'put') { url = '/api/store/' + body.name; opt = { method: 'PUT', headers: json, body: JSON.stringify({ rev: body.rev, data: body.data, snapshot: body.snapshot }) }; }
+    else if (op === 'weeks') url = '/api/weeks';
+    else if (op === 'extras') url = '/api/extras' + (body.refresh ? '?refresh=1' : '');
+    else if (op === 'ttc') url = '/api/ttc-alerts';
+    else if (op === 'import') { url = '/api/import/' + body.name; opt = { method: 'POST', headers: json, body: '{}' }; }
+    else return Promise.reject(new Error('No such request'));
+    return fetch(url, opt).then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }); });
+  };
+
+  // A page that needs the data, opened on the public site on a device that has no key yet: ask for it once.
+  var asking = false;
+  I.askKey = function (why) {
+    if (asking || !document.body) return;
+    asking = true;
+    var back = document.createElement('div'), box = document.createElement('div'), p = document.createElement('p'), inp = document.createElement('input'), btn = document.createElement('button');
+    back.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px';
+    box.style.cssText = 'background:#fbf9f5;color:#171614;border-radius:16px;padding:22px;max-width:440px;width:100%;font:16px -apple-system,system-ui,sans-serif';
+    p.textContent = (why ? why + ' ' : '') + 'This page needs its key. Paste the key, or the set-up link, here once on this device.';
+    p.style.cssText = 'margin:0 0 14px;line-height:1.4';
+    inp.type = 'password'; inp.placeholder = 'Key'; inp.autocapitalize = 'off'; inp.autocomplete = 'off';
+    inp.style.cssText = 'width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #c9c3b8;border-radius:10px;margin-bottom:12px';
+    btn.textContent = 'Save'; btn.style.cssText = 'font:inherit;font-weight:600;padding:10px 18px;border:0;border-radius:10px;background:#171614;color:#fbf9f5';
+    btn.addEventListener('click', function () {
+      var got = readKey(inp.value);
+      if (!got) { p.textContent = 'That does not look like the key. It is two long runs of letters and numbers joined by a full stop.'; return; }
+      I.keep('ipad.cloud', got);
+      location.replace(location.pathname + '#k=' + got.id + '.' + got.key);
+      location.reload();
+    });
+    box.appendChild(p); box.appendChild(inp); box.appendChild(btn); back.appendChild(box); document.body.appendChild(back);
+    inp.focus();
+  };
+  I.needKey = function () { if (!CLOUD && !LOCAL) { if (document.body) I.askKey(); else document.addEventListener('DOMContentLoaded', function () { I.askKey(); }); } };
+
   // ---------- toast ----------
   var toastEl = null, toastT = 0;
   I.toast = function (msg, label, fn, ms) {
@@ -37,6 +101,7 @@
   // ---------- saved copy ----------
   var stores = [];
   I.Store = function (name, onChange) {
+    I.needKey();
     var key = 'ipad.store.' + name, self = this;
     var s = I.recall(key) || { rev: 0, data: null, dirty: false };
     var seq = 0, pushing = false, timer = 0, snap = false, undo = null;
@@ -53,8 +118,7 @@
       var mine = seq, body = { rev: s.rev, data: s.data, snapshot: snap };
       snap = false;
       state('saving');
-      fetch('/api/store/' + name, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }); })
+      I.api('put', { name: name, rev: body.rev, data: body.data, snapshot: body.snapshot })
         .then(function (x) {
           if (x.status === 200) {
             s.rev = x.d.rev;
@@ -77,8 +141,8 @@
 
     this.load = function () {
       if (s.dirty) { push(); return Promise.resolve(); }
-      return fetch('/api/store/' + name, { cache: 'no-store' })
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      return I.api('get', { name: name })
+        .then(function (x) { if (x.status !== 200) throw new Error('HTTP ' + x.status); return x.d; })
         .then(function (d) {
           if (s.dirty) return;
           self.at = Date.now();
@@ -140,7 +204,7 @@
     el.className = 'sync ' + worst;
     I.clear(el);
     el.appendChild(I.h('i'));
-    el.appendChild(document.createTextNode(worst === 'saved' ? 'Saved' : worst === 'saving' ? 'Saving…' : "Can't reach the Mac · kept on this iPad"));
+    el.appendChild(document.createTextNode(worst === 'saved' ? 'Saved' : worst === 'saving' ? 'Saving…' : "Can't reach " + I.where + ' · kept on this iPad'));
   };
 
   // ---------- page switcher ----------
@@ -149,7 +213,7 @@
     var MONEY_URL = 'money.html';
     [['home.html', 'Home'], ['week.html', 'Week'], ['patients.html', 'Patients'], ['research.html', 'Research'], ['hep.html', 'Hep Update'], [MONEY_URL, 'Money']].forEach(function (p) {
       var a = I.h('a', p[0] === here ? 'on' : null, p[1]);
-      a.href = p[0];
+      a.href = p[0] + I.hash;
       el.appendChild(a);
     });
   };
