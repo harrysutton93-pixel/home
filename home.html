@@ -194,7 +194,7 @@
     // The public copy (built by tools/publish_home.py) has no page switcher and no TTC alerts row:
     // those are the only two things that need the Mac.
     var PUBLIC = window.HOME_PUBLIC === true && !I.cloud; // a device holding the key gets the full page on the public site too
-    if (PUBLIC) { $('nav').hidden = true; $('ttcAlerts').hidden = true; }
+    if (PUBLIC) { I.nav($('nav'), 'home.html', ['home.html', 'hep.html']); $('ttcAlerts').hidden = true; }
     else I.nav($('nav'), 'home.html');
 
     function pad(n) { return (n < 10 ? '0' : '') + n; }

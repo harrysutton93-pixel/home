@@ -208,10 +208,11 @@
   };
 
   // ---------- page switcher ----------
-  I.nav = function (el, here) {
+  I.nav = function (el, here, only) { // only: show just these pages (a device without the key)
     // Money is its own overview page since 4 Dec 2026 (money.html); the link to the Google Sheet lives on that page.
     var MONEY_URL = 'money.html';
     [['home.html', 'Home'], ['week.html', 'Week'], ['patients.html', 'Patients'], ['research.html', 'Research'], ['hep.html', 'Hep Update'], [MONEY_URL, 'Money']].forEach(function (p) {
+      if (only && only.indexOf(p[0]) < 0) return;
       var a = I.h('a', p[0] === here ? 'on' : null, p[1]);
       a.href = p[0] + I.hash;
       el.appendChild(a);
