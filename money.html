@@ -62,6 +62,28 @@
     .links a { font-size: 13px; font-weight: 700; color: var(--ink); text-decoration: none; background: var(--card); border-radius: 999px; padding: 8px 14px; }
     .more { font-size: 12px; font-weight: 700; color: var(--accent); margin-top: 8px; display: inline-block; cursor: pointer; }
     @media (max-width: 760px) { .top { flex-wrap: wrap; } .nav { order: 5; } }
+    /* markets and prices (21 Dec 2026) */
+    .px { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 1100px) { .px { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .px { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 640px) { .card > h2 { flex-wrap: wrap; } }
+    .q { background: var(--bg); border-radius: 12px; padding: 10px 12px 8px; min-width: 0; }
+    .q .k { font-size: 13px; font-weight: 800; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; }
+    .q .k small { font-size: 11px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+    .q .v { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .q .v small { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+    .q .ch { display: inline-block; font-size: 12px; font-weight: 800; border-radius: 6px; padding: 2px 6px; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--card); color: var(--muted); }
+    .q .ch.up { background: var(--good); color: #fff; } .q .ch.down { background: var(--bad); color: #fff; }
+    .q svg { display: block; width: 100%; height: 34px; margin-top: 7px; overflow: visible; }
+    .q svg polyline { fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; stroke: var(--muted); }
+    .q svg.up polyline { stroke: var(--good); } .q svg.down polyline { stroke: var(--bad); }
+    .q svg line { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+    .q .d { font-size: 11px; color: var(--muted); margin-top: 5px; line-height: 1.3; }
+    .rng { display: flex; gap: 2px; background: var(--bg); border-radius: 999px; padding: 2px; }
+    .rng button { font-size: 12px; font-weight: 800; color: var(--muted); padding: 4px 10px; border-radius: 999px; letter-spacing: 0; }
+    .rng button.on { background: var(--ink); color: var(--card); }
+    .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); margin-right: 5px; }
+    .dot.on { background: var(--good); }
   </style>
 </head>
 <body>
@@ -70,7 +92,7 @@
     <span class="asof" id="asof"></span>
     <div class="grow"></div>
     <a class="open" id="open" href="#" target="_blank" rel="noopener">Open the detailed plan</a>
-    <nav class="nav"><a href="home.html">Home</a><a href="week.html">Week</a><a href="patients.html">Patients</a><a href="research.html">Research</a><a href="hep.html">Hep Update</a><a class="on" href="money.html">Money</a></nav>
+    <nav class="nav"><a href="home.html">Home</a><a href="week.html">Week</a><a href="patients.html">Patients</a><a href="research.html">Research</a><a href="hep.html">Hep Update</a><a class="on" href="money.html">Money</a><a href="health.html">Health</a></nav>
   </div>
   <div class="grid" id="grid"><div class="card c12"><div class="empty">Loading the plan…</div></div></div>
   <div class="links" id="links"></div>
@@ -174,28 +196,10 @@
       var held = d.held || [];
       function heldFor(rx) { for (var i = 0; i < held.length; i++) if (rx.test(held[i].name)) return held[i]; return null; }
 
-      // 0. Prices of the ETFs held: fetched through Google when the page is opened (live, below); until that
-      //    answers, or if it cannot, the copy saved with the data by tools/etf_prices.py on the Mac.
-      var c, px = live && (!d.prices || live.at >= d.prices.at) ? live : d.prices;
-      if (px && px.items && px.items.length) {
-        var pAge = (Date.now() - px.at) / 86400000;
-        c = card('c12', 'ETF prices', 'checked ' + new Date(px.at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (pAge > 4 ? ' (not updating)' : ''));
-        var pt = h('div', 'tiles');
-        px.items.forEach(function (q) {
-          var v = h('div', 'v', '$' + q.price.toFixed(2));
-          if (q.cur && q.cur !== 'CAD') v.appendChild(h('small', null, q.cur));
-          var t = h('div', 'tile', null, h('div', 'k', q.t), v);
-          if (q.prev) {
-            var ch = q.price - q.prev, pc = ch / q.prev * 100, flat = Math.abs(ch) < 0.005;
-            var day = new Date(q.time).toDateString() === new Date().toDateString() ? 'today' : new Date(q.time).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
-            t.appendChild(h('div', 'd ' + (flat ? '' : ch > 0 ? 'up' : 'down'), flat ? 'unchanged ' + day : (ch > 0 ? '+' : '−') + Math.abs(pc).toFixed(2) + '% (' + (ch > 0 ? '+' : '−') + '$' + Math.abs(ch).toFixed(2) + ') ' + day));
-          }
-          t.appendChild(h('div', 'd', [q.name, q.accounts].filter(Boolean).join(' · ')));
-          pt.appendChild(t);
-        });
-        c.appendChild(pt);
-        grid.appendChild(c);
-      }
+      // 0. Markets and the ETFs held (see priceCard below). Kept as its own piece so it can be redrawn each minute.
+      var c;
+      pxBox = priceCard(d);
+      if (pxBox) grid.appendChild(pxBox);
 
       // 1. This month
       c = card('c7 wide', 'This month', m.label);
@@ -260,12 +264,14 @@
         cls.push(null);
       });
       rows.push(['Savings and investments', money(m.bal.total), money(m.saved.total), '']); cls.push('sum');
+      // The US 401(k) left at Empower: nothing goes in, so it is not in the plan's monthly table. Shown here so it is not forgotten.
+      var us = heldFor(/US |Empower/i), usd = us ? (typeof us.balance === 'number' ? us.balance : parseFloat(String(us.balance).replace(/[^\d.]/g, ''))) : 0, rate = usdCad(d);
+      if (us && usd) { rows.push([['US 401(k) at Empower', 'from the US years · left invested, nothing added'], rate ? ['≈ ' + money(usd * rate), 'US' + money(usd)] : 'US' + money(usd), '–', '']); cls.push(null); }
       rows.push([['Chequing (running)', 'surplus after savings, rent and planned spending'], money(m.bal.chequing), '', '']); cls.push('dim');
       c.appendChild(table(['Account', 'Balance', 'Going in / mo', 'Room left'], rows, cls));
       var extraLines = [];
       if (d.pension && d.pension.monthly) extraLines.push('DC-RPP pension: ' + money(d.pension.monthly) + ' a month goes in (' + money(d.pension.you) + ' from pay, ' + money(d.pension.employer) + ' from SickKids), not counted above.');
-      var us = heldFor(/US |Empower/i);
-      if (us) extraLines.push(us.name + ': ' + (typeof us.balance === 'number' ? money(us.balance) : us.balance) + ', left untouched.');
+      if (us) extraLines.push('The US account is the old 401(k) at Empower: about US' + money(usd) + ' as entered in the plan (not read from Empower)' + (rate ? ', shown in Canadian dollars at today\'s rate' : '') + '. It is outside the savings total and the house fund.');
       extraLines.push('These are the plan\'s figures for what should be in each account, with 6% a year growth. They are not read from the banks.');
       c.appendChild(h('div', 'note', extraLines.join(' ')));
       grid.appendChild(c);
@@ -339,7 +345,7 @@
         c.appendChild(h('div', 'note', 'estimated income a year before tax, in future dollars'));
         (rt.income || []).forEach(function (x) { c.appendChild(line(x.name.replace(/\s*[—-]\s*primary pension vehicle/, '').replace(/Wife's/g, "Melissa's").replace(/^His/, "Harry's").replace(/you and wife/, 'both of you'), null, money(x.value))); });
         c.appendChild(h('div', 'mini', 'Projected pots at retirement'));
-        (rt.assets || []).forEach(function (x) { if (typeof x.value === 'number') c.appendChild(line(x.name.replace(/\s*\(.*$/, '').replace(/^His/, "Harry's"), x.type, short(x.value))); });
+        (rt.assets || []).forEach(function (x) { if (typeof x.value === 'number') c.appendChild(line(x.name.replace(/\s*\(.*$/, '').replace(/^His/, "Harry's").replace(/US Vanguard IRA/, 'US 401(k) at Empower'), x.type, short(x.value))); });
         var g = (rt.assumptions || []).filter(function (a) { return /growth rate assumption/i.test(a.name) && typeof a.value === 'number'; })[0];
         c.appendChild(h('div', 'note', 'Assumes ' + (g ? Math.round(g.value * 100) + '% a year growth and ' : '') + 'a 4% drawdown. Nothing here is guaranteed: the pension is defined contribution. The Retirement tab of the plan has the working.'));
       } else c.appendChild(h('div', 'empty', 'No retirement projection in the saved copy.'));
@@ -399,15 +405,93 @@
       while (grid.firstChild) grid.removeChild(grid.firstChild);
       grid.appendChild(h('div', 'card c12', null, h('div', 'err', msg)));
     }
-    var shown = '', live = null, cur = null;
+    // ---------- markets and prices ----------
+    // Asked from Google each time the page is opened and every minute while it is on screen (op "prices"); until that
+    // answers, or if it cannot, the copy saved with the data by tools/etf_prices.py on the Mac (the day's change only).
+    var shown = '', cur = null, pxBox = null, liveBy = {}, range = '1d';
+    var RANGES = [['1d', '1D', 'today'], ['1mo', '1M', 'past month'], ['6mo', '6M', 'past 6 months'], ['1y', '1Y', 'past year']];
+    try { var r0 = localStorage.getItem('moneyRange'); if (RANGES.some(function (r) { return r[0] === r0; })) range = r0; } catch (e) { /* default */ }
+    function num(n, dp) { var p = Math.abs(n).toFixed(dp).split('.'); return p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (p[1] ? '.' + p[1] : ''); }
+    function prices(d) { // the newest set for the range shown, else the saved copy
+      var l = liveBy[range], saved = d && d.prices;
+      if (l && l.items && l.items.length && (range !== '1d' || !saved || l.at >= saved.at)) return l;
+      return saved && saved.items && saved.items.length ? saved : null;
+    }
+    function usdCad(d) { // Canadian dollars for one US dollar, from the newest day's prices
+      var px = liveBy['1d'] || (d && d.prices), q = px && px.items && px.items.filter(function (x) { return x.kind === 'fx'; })[0];
+      return q && q.price ? 1 / q.price : 0;
+    }
+    function spark(q) {
+      var NS = 'http://www.w3.org/2000/svg', pts = q.line || [];
+      if (pts.length < 3) return null;
+      var lo = Math.min.apply(null, pts.concat(q.prev || pts[0])), hi = Math.max.apply(null, pts.concat(q.prev || pts[0])), span = hi - lo || 1;
+      var w = 100 * (q.frac || 1), y = function (v) { return (30 - (v - lo) / span * 28).toFixed(1); };
+      var svg = document.createElementNS(NS, 'svg'), pl = document.createElementNS(NS, 'polyline');
+      svg.setAttribute('viewBox', '0 0 100 32'); svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('class', q.prev && Math.abs(q.price - q.prev) > 1e-9 ? (q.price > q.prev ? 'up' : 'down') : '');
+      if (q.prev) { var base = document.createElementNS(NS, 'line'); base.setAttribute('x1', 0); base.setAttribute('x2', 100); base.setAttribute('y1', y(q.prev)); base.setAttribute('y2', y(q.prev)); svg.appendChild(base); }
+      pl.setAttribute('points', pts.map(function (v, i) { return (i / (pts.length - 1) * w).toFixed(1) + ',' + y(v); }).join(' '));
+      svg.appendChild(pl);
+      return svg;
+    }
+    function priceCard(d) {
+      var px = prices(d);
+      if (!px) return null;
+      var isLive = px === liveBy[range], rg = RANGES.filter(function (r) { return r[0] === (isLive ? range : '1d'); })[0];
+      var age = (Date.now() - px.at) / 86400000, anyOpen = px.items.some(function (q) { return q.kind !== 'fx' && q.open; });
+      var c = h('section', 'card c12'), t = h('h2', null, 'Markets and your ETFs');
+      var state = h('span', 'count');
+      state.appendChild(h('i', 'dot' + (anyOpen ? ' on' : '')));
+      state.appendChild(document.createTextNode((isLive ? (anyOpen ? 'Markets open' : 'Markets closed') + ' · ' : 'Saved copy · ') + 'checked ' +
+        new Date(px.at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (age > 4 ? ' (not updating)' : '')));
+      t.appendChild(h('span', 'grow')); t.appendChild(state);
+      var pick = h('span', 'rng');
+      RANGES.forEach(function (r) {
+        var b = h('button', r[0] === range ? 'on' : null, r[1]);
+        b.addEventListener('click', function () { range = r[0]; try { localStorage.setItem('moneyRange', range); } catch (e) { /* not kept */ } redrawPrices(); livePrices(); });
+        pick.appendChild(b);
+      });
+      t.appendChild(pick);
+      c.appendChild(t);
+      var box = h('div', 'px'), rate = usdCad(d);
+      px.items.forEach(function (q) {
+        var kind = q.kind || 'etf', dp = kind === 'fx' ? 4 : 2;
+        var k = h('div', 'k', q.t); if (kind !== 'fx') k.appendChild(h('small', null, kind === 'index' ? q.name : [q.name, q.accounts].filter(Boolean).join(' · ')));
+        var v = h('div', 'v', (kind === 'index' ? '' : kind === 'fx' ? 'US$' : '$') + num(q.price, dp));
+        if (kind === 'etf' && q.cur && q.cur !== 'CAD') v.appendChild(h('small', null, q.cur));
+        var tile = h('div', 'q', null, k, v);
+        if (q.prev) {
+          var ch = q.price - q.prev, pc = ch / q.prev * 100, flat = Math.abs(ch) < Math.pow(10, -dp) / 2, sign = ch > 0 ? '+' : '−';
+          tile.appendChild(h('span', 'ch ' + (flat ? '' : ch > 0 ? 'up' : 'down'), flat ? 'unchanged' : sign + Math.abs(pc).toFixed(2) + '%  ' + sign + num(ch, dp)));
+        }
+        var sv = spark(q); if (sv) tile.appendChild(sv);
+        var when = rg[0] === '1d' ? (new Date(q.time).toDateString() === new Date().toDateString() ? 'today' : new Date(q.time).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })) : rg[2];
+        var extra = kind === 'fx' ? 'US$1 = C$' + num(1 / q.price, 4) : kind === 'etf' && q.cur === 'USD' && rate ? '≈ C$' + num(q.price * rate, 2) : '';
+        tile.appendChild(h('div', 'd', [when, extra].filter(Boolean).join(' · ')));
+        box.appendChild(tile);
+      });
+      c.appendChild(box);
+      if (!isLive && range !== '1d') c.appendChild(h('div', 'note', 'Waiting for prices from Google; showing the day\'s change from the saved copy.'));
+      return c;
+    }
+    function redrawPrices() {
+      if (!cur || !pxBox || !pxBox.parentNode) return;
+      var neu = priceCard(cur);
+      if (neu) { pxBox.parentNode.replaceChild(neu, pxBox); pxBox = neu; }
+    }
     function livePrices() {
       if (!I.cloud) return;
-      I.api('prices').then(function (x) {
+      var asked = range;
+      I.api('prices', { range: asked }).then(function (x) {
         if (x.status !== 200 || !x.d || !x.d.items || !x.d.items.length) return;
-        live = x.d;
-        if (cur) { try { render(cur); } catch (e) { /* keep what is shown */ } }
+        var first = !liveBy['1d'];
+        liveBy[x.d.range || asked] = x.d;
+        // The first answer also sets the exchange rate used lower down, so the whole page is drawn again once.
+        if (cur) { try { if (first && pxBox) render(cur); else if (!pxBox) render(cur); else redrawPrices(); } catch (e) { /* keep what is shown */ } }
+        if (first && asked !== '1d') I.api('prices', { range: '1d' }).then(function (y) { if (y.status === 200 && y.d && y.d.items && y.d.items.length) { liveBy['1d'] = y.d; if (cur) render(cur); } }).catch(function () {});
       }).catch(function () {});
     }
+    setInterval(function () { if (!document.hidden) livePrices(); }, 60000);
     function show(d, text) { if (text === shown) return; shown = text; cur = d; if (d && d.planUrl && d.planUrl !== PLAN) { PLAN = d.planUrl; links(); } try { render(d); } catch (e) { fail('Could not draw the plan: ' + e.message); } }
     try { var saved = localStorage.getItem(KEY); if (saved) show(JSON.parse(saved), saved); } catch (e) { /* no saved copy */ }
     var lastTry = 0;
