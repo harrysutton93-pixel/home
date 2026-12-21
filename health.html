@@ -17,7 +17,9 @@
          healthkit  what the iPhone's Health app holds (steps, sleep, and optionally workouts, food and a few other
                     figures), sent by the "Health sync" shortcut on the phone to the Google script (op "health-in").
                     This page only reads it.
-         health     what is typed here: the goals and their ticks, the step, sleep and food targets, food entries.
+         health     what is typed here: the goals and their ticks, the step, sleep and food targets, food entries,
+                    and other exercise (squash, a run). A goal with split: true (Bike) has a morning and an
+                    afternoon box each day; its log value is 1 morning, 2 afternoon, 3 both.
        Set-up of the shortcut: iCloud Drive, Frame/Health sync set-up.md. -->
   <style>
     .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: start; }
@@ -84,6 +86,14 @@
     .cell.part { background: var(--draft-bg); color: var(--draft); }
     .cell.done { background: var(--good); color: #fff; }
     .cell.later { opacity: 0.4; }
+    .cell2 { display: flex; flex-direction: column; gap: 4px; min-width: 0; text-align: center; font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 0.04em; }
+    .cell2 button { height: 32px; border-radius: 9px; background: var(--bg); font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 0.04em; }
+    .cell2 button.done { background: var(--good); color: #fff; }
+    .cell2.now button { box-shadow: inset 0 0 0 2px var(--accent); }
+    .cell2.later { opacity: 0.4; }
+    .orow { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .orow .grow { flex: 1; }
+    .orow .n { letter-spacing: 0; text-transform: none; font-weight: 600; font-size: 12px; color: var(--muted); }
     .goal-row .past { font-size: 12px; color: var(--muted); margin-top: 6px; }
     .wkpick { display: flex; align-items: center; gap: 6px; letter-spacing: 0; text-transform: none; }
     .wkpick button { width: 28px; height: 28px; border-radius: 50%; background: var(--bg); font-size: 17px; font-weight: 700; line-height: 26px; }
@@ -132,9 +142,11 @@
       goals: [
         { id: 'swim', name: 'Swimming', per: 'week', target: 2, unit: '', auto: 'swim' }, // also ticked by a swim recorded in Health
         { id: 'pullups', name: 'Pull ups', per: 'day', target: 15, unit: 'pull ups' },
-        { id: 'core', name: 'Core exercises', per: 'week', target: 3, unit: '' }
+        { id: 'core', name: 'Core exercises', per: 'week', target: 3, unit: '' },
+        { id: 'bike', name: 'Bike', per: 'week', target: 0, unit: 'rides', split: true } // morning and afternoon boxes; target 0 = just counted
       ],
-      log: {},                                        // log[day][goal id] = 1 (done that day) or how many
+      log: {},                                        // log[day][goal id] = 1 (done that day) or how many; split goals: 1 morning, 2 afternoon, 3 both
+      other: {},                                      // other[day] = [{ id, text, min, note }]: squash, a run, anything without a goal
       macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, // daily targets; 0 = none set
       food: {}                                        // food[day] = [{ id, text, kcal, protein, carbs, fat }]
     };
@@ -167,7 +179,7 @@
     I.onStatus = function () { I.syncLabel($('sync')); };
     I.nav($('nav'), 'health.html');
     function data() { return store.data() || START; }
-    function change(fn) { store.change(function (d) { ['log', 'food', 'macros'].forEach(function (k) { d[k] = d[k] || {}; }); d.goals = d.goals || []; fn(d); }); }
+    function change(fn) { store.change(function (d) { ['log', 'food', 'macros', 'other'].forEach(function (k) { d[k] = d[k] || {}; }); d.goals = d.goals || []; fn(d); }); }
 
     // ---------- steps ----------
     function stepsToday(d, today) {
@@ -254,9 +266,12 @@
     function typed(d, g, day) { return ((d.log || {})[day] || {})[g.id] || 0; }
     function val(d, g, day) { var v = typed(d, g, day); return !v && g.auto === 'swim' && swam(day) ? 1 : v; }
     function okDay(d, g, day) { return g.per === 'day' ? val(d, g, day) >= g.target : val(d, g, day) > 0; }
-    function weekCount(d, g, mon) { var n = 0; for (var i = 0; i < 7; i++) if (okDay(d, g, add(mon, i))) n++; return n; }
+    function rides(v) { return (v & 1) + (v >> 1 & 1); } // a split goal's day: how many of morning and afternoon
+    function weekCount(d, g, mon) { var n = 0; for (var i = 0; i < 7; i++) { if (g.split) n += rides(typed(d, g, add(mon, i))); else if (okDay(d, g, add(mon, i))) n++; } return n; }
+    function unitOf(g, n) { var u = g.unit || 'times'; return n === 1 ? u.replace(/s$/, '') : u; }
     function streak(d, g, today) {
       var n = 0, day;
+      if (g.split && !g.target) return '';
       if (g.per === 'day') { day = okDay(d, g, today) ? today : add(today, -1); while (okDay(d, g, day) && n < 1000) { n++; day = add(day, -1); } return n ? n + (n === 1 ? ' day' : ' days') + ' in a row' : ''; }
       var mon = monday(today);
       if (weekCount(d, g, mon) < g.target) mon = add(mon, -7);
@@ -269,9 +284,10 @@
         if (v) L[g.id] = v; else { delete L[g.id]; if (!Object.keys(L).length) delete d.log[day]; }
       });
     }
-    function tapCell(g, day, today) {
+    function tapCell(g, day, today, bit) {
       if (day > today) return;
       var d = data(), v = typed(d, g, day);
+      if (g.split) { setLog(g, day, (v & 3) ^ bit); return; }
       if (g.per !== 'day') {
         if (!v && val(d, g, day)) { I.toast('Counted from a swim recorded in the Health app.'); return; }
         setLog(g, day, v ? 0 : 1);
@@ -286,10 +302,12 @@
         fields: [{ key: 'name', type: 'text', label: 'Goal', required: true, placeholder: 'e.g. Yoga' },
                  { key: 'per', type: 'chips', label: 'How often', options: [['week', 'Times a week'], ['day', 'Every day']] },
                  { key: 'target', type: 'number', label: 'Times a week, or how many each day' },
-                 { key: 'unit', type: 'text', label: 'Counted in (every-day goals; may be left empty)', placeholder: 'e.g. pull ups', caps: 'none' }],
-        hint: 'A weekly goal is ticked on the days it is done. An every-day goal with a number (15 pull ups) fills on one tap; tap again to change the number.',
+                 { key: 'unit', type: 'text', label: 'Counted in (every-day goals; may be left empty)', placeholder: 'e.g. pull ups', caps: 'none' },
+                 { key: 'split', type: 'toggle', label: 'Twice a day', text: 'Morning and afternoon boxes' }],
+        hint: 'A weekly goal is ticked on the days it is done. An every-day goal with a number (15 pull ups) fills on one tap; tap again to change the number. With morning and afternoon boxes (bike to work) each box counts as one and the number is how many a week; 0 means no target, only a count.',
         save: function (x) {
-          x.target = Math.max(1, Math.round(x.target || 1));
+          if (x.split) { x.per = 'week'; x.target = Math.max(0, Math.round(x.target || 0)); }
+          else x.target = Math.max(1, Math.round(x.target || 1));
           change(function (d) {
             if (isNew) { x.id = I.uid(); d.goals.push(x); return; }
             d.goals.forEach(function (o, i) { if (o.id === g.id) d.goals[i] = x; });
@@ -309,17 +327,25 @@
       pick.appendChild(h('span', null, weekOff === 0 ? 'This week' : weekOff === -1 ? 'Last week' : 'Week of ' + nice(mon).slice(4)));
       pick.appendChild(next);
       pick.appendChild(I.tap(h('button', 'add', '+'), function () { editGoal(null); }));
-      var c = card('c5', 'Goals', pick);
+      var c = card('c5', 'Exercise', pick);
       if (!(d.goals || []).length) c.appendChild(h('div', 'empty', 'No goals. Tap + to add one.'));
       (d.goals || []).forEach(function (g) {
         var row = h('div', 'goal-row'), n = weekCount(d, g, mon), daysSoFar = weekOff < 0 ? 7 : dow(today) + 1;
         var want = g.per === 'day' ? g.target + (g.unit ? ' ' + g.unit : '') + ' every day' : g.target + (g.target === 1 ? ' time' : ' times') + ' a week';
         var met = g.per === 'day' ? n >= daysSoFar : n >= g.target;
         var got = g.per === 'day' ? n + ' of ' + daysSoFar + (daysSoFar === 1 ? ' day' : ' days') : n + ' of ' + g.target;
+        if (g.split) { want = 'morning and afternoon' + (g.target ? ', ' + g.target + ' ' + unitOf(g, g.target) + ' a week' : ''); met = g.target > 0 && n >= g.target; if (!g.target) got = n + ' ' + unitOf(g, n); }
         row.appendChild(I.tap(h('div', 'hd', null, h('span', 'nm', g.name), h('span', 'want', want), h('span', 'got' + (met ? ' met' : ''), (met ? '✓ ' : '') + got)), function () { editGoal(g); }));
         var cells = h('div', 'cells');
         for (var i = 0; i < 7; i++) (function (day) {
           var v = val(d, g, day), ok = okDay(d, g, day);
+          if (g.split) {
+            var two = h('div', 'cell2' + (day === today ? ' now' : '') + (day > today ? ' later' : ''));
+            [[1, 'AM'], [2, 'PM']].forEach(function (p) { two.appendChild(I.tap(h('button', v & p[0] ? 'done' : null, p[1]), function () { tapCell(g, day, today, p[0]); })); });
+            two.appendChild(h('span', null, DOW[dow(day)].toUpperCase()));
+            cells.appendChild(two);
+            return;
+          }
           var cell = h('button', 'cell' + (ok ? ' done' : v ? ' part' : '') + (day === today ? ' now' : '') + (day > today ? ' later' : ''), DOW[dow(day)].toUpperCase());
           cell.insertBefore(h('b', null, g.per === 'day' && g.target > 1 ? (v ? String(v) : '') : (v ? '✓' : '')), cell.firstChild);
           cells.appendChild(I.tap(cell, function () { tapCell(g, day, today); }));
@@ -328,10 +354,55 @@
         var hist = [];
         for (var w = 1; w <= 4; w++) hist.push(weekCount(d, g, add(monday(today), -7 * w)));
         var st = streak(d, g, today);
-        row.appendChild(h('div', 'past', (st ? st + ' · ' : '') + 'Earlier weeks, latest first: ' + hist.join(', ') + (g.per === 'day' ? ' days' : '')));
+        row.appendChild(h('div', 'past', (st ? st + ' · ' : '') + 'Earlier weeks, latest first: ' + hist.join(', ') + (g.split ? ' ' + unitOf(g, 2) : g.per === 'day' ? ' days' : '')));
         c.appendChild(row);
       });
+      otherRows(c, d, mon, today);
       return c;
+    }
+
+    // ---------- other exercise: squash, a run, anything without a goal ----------
+    function editOther(o, day0, mon, today) {
+      var isNew = !o, days = [];
+      for (var i = 0; i < 7; i++) { var day = add(mon, i); if (day <= today) days.push([day, day === today ? 'Today' : nice(day)]); }
+      if (!days.length) return;
+      var v = o ? JSON.parse(JSON.stringify(o)) : { text: '', min: '', note: '' };
+      v.day = day0 || (today >= mon && today <= add(mon, 6) ? today : days[days.length - 1][0]);
+      I.sheet({
+        title: isNew ? 'Other exercise' : 'Exercise', value: v,
+        fields: [{ key: 'text', type: 'text', label: 'What', required: true, placeholder: 'e.g. Squash, Run' },
+                 { key: 'day', type: 'chips', label: 'Day', options: days },
+                 { key: 'min', type: 'number', label: 'Minutes (may be left empty)' },
+                 { key: 'note', type: 'text', label: 'Note (may be left empty)', placeholder: 'e.g. 5 km, or who you played' }],
+        save: function (x) {
+          var day = x.day; delete x.day;
+          x.text = String(x.text).trim(); x.min = Math.max(0, Math.round(+x.min || 0)); x.note = String(x.note || '').trim();
+          change(function (d) {
+            if (isNew) x.id = I.uid();
+            else { d.other[day0] = (d.other[day0] || []).filter(function (q) { return q.id !== o.id; }); if (!d.other[day0].length) delete d.other[day0]; }
+            (d.other[day] = d.other[day] || []).push(x);
+          });
+        },
+        actions: isNew ? [] : [{ label: 'Delete', danger: true, run: function () {
+          change(function (d) { d.other[day0] = (d.other[day0] || []).filter(function (q) { return q.id !== o.id; }); if (!d.other[day0].length) delete d.other[day0]; });
+          I.toast('Deleted.', 'Undo', function () { store.undo(); });
+        } }]
+      });
+    }
+    function otherRows(c, d, mon, today) {
+      var list = [];
+      for (var i = 6; i >= 0; i--) (function (day) { ((d.other || {})[day] || []).forEach(function (o) { list.push([day, o]); }); })(add(mon, i));
+      var hd = h('div', 'mini orow', 'Other');
+      hd.appendChild(h('span', 'n', list.length ? list.length + (weekOff === 0 ? ' this week' : ' that week') : ''));
+      hd.appendChild(h('span', 'grow'));
+      if (mon <= today) hd.appendChild(I.tap(h('button', 'add', '+'), function () { editOther(null, null, mon, today); }));
+      c.appendChild(hd);
+      if (!list.length) c.appendChild(h('div', 'note', weekOff === 0 ? 'Squash, a run, anything else: tap + to add it.' : 'Nothing else that week.'));
+      list.forEach(function (x) {
+        var s = h('span', null, x[1].text);
+        s.appendChild(h('small', null, (x[0] === today ? 'Today' : nice(x[0])) + (x[1].note ? ' · ' + x[1].note : '')));
+        c.appendChild(I.tap(h('div', 'line', null, s, h('b', null, x[1].min ? x[1].min + ' min' : '')), function () { editOther(x[1], x[0], mon, today); }));
+      });
     }
 
     // ---------- food ----------
@@ -460,6 +531,7 @@
         }],
         ['Daily food targets', editTargets],
         ['Add a goal', function () { editGoal(null); }],
+        ['Add other exercise', function () { var t = ymd(new Date()); editOther(null, null, add(monday(t), weekOff * 7), t); }],
         ['Read the Health data again', function () { loadHk(); store.load(); }]
       ]);
     });
