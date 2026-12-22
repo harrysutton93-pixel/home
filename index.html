@@ -39,6 +39,7 @@
       .clock .time { font-size: 58px; }
       .w-day { padding: 3px 2px; }
       .w-hours { margin-top: 10px; }
+      .ttc > h2 { margin-bottom: 2px; }
     }
 
     .clock .time { font-size: 76px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -103,7 +104,7 @@
     .badge.l1 { background: #f8c300; color: #111; }
     .ttc-stop b { display: block; font-size: 15px; }
     .ttc-stop span { font-size: 12px; color: var(--muted); }
-    .line { display: flex; align-items: center; gap: 9px; padding: 5px 0; }
+    .line { display: flex; align-items: center; gap: 9px; padding: 3px 0; }
     .line + .line { border-top: 1px solid var(--line); }
     .line .badge { min-width: 42px; font-size: 14px; padding: 4px 6px; }
     .line .to { flex: 1; min-width: 0; }
@@ -205,7 +206,7 @@
     if (PHONE) document.documentElement.classList.add('phone');
     var C = {
       lat: 43.6573, lon: -79.3876, place: 'SickKids',   // weather, and the default spot for Bike Share
-      ttcLines: PHONE ? 10 : 5,   // how many route directions to show (nearest first, each at its nearest stop)
+      ttcLines: PHONE ? 10 : 3,   // how many route directions to show (nearest first, each at its nearest stop)
       ttcRadius: 700,             // metres: ignore stops farther than this
       bikeStations: PHONE ? 4 : 2, // how many of the nearest Bike Share stations
       alertRoutes: ['1', '506'],
