@@ -309,8 +309,8 @@
     ask();
     document.addEventListener('visibilitychange', ask);
     window.addEventListener('pageshow', ask);
-    document.addEventListener('click', ask);
-    setInterval(ask, 60000);
+    ['click', 'touchend', 'pointerup', 'keydown'].forEach(function (ev) { document.addEventListener(ev, ask, { passive: true }); });
+    setInterval(ask, 15000);
   })();
   // Keep a copy of the pages on this device, so they open when the Mac can't be reached (sw.js).
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});

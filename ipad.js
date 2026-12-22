@@ -329,7 +329,9 @@
       el.className = 'sync awake' + (full ? '' : ' dot') + (on ? '' : ' off');
       el.appendChild(I.h('i'));
       var text = on ? 'Screen stays on' : (why || 'Screen can sleep · tap');
-      if (full) el.appendChild(document.createTextNode(text)); else el.title = text;
+      // Home spells it out always; the other pages show only the dot while it is on, and say so when it is not.
+      if (full || !on) el.appendChild(document.createTextNode(text)); else el.title = text;
+      el.style.gap = full || !on ? '' : '0';
     }
     function ask() {
       if (!('wakeLock' in navigator)) { label(false, 'Screen can sleep (set Auto-Lock to Never)'); return; }
@@ -344,8 +346,9 @@
     ask();
     document.addEventListener('visibilitychange', ask);
     window.addEventListener('pageshow', ask);
-    document.addEventListener('click', ask);
-    setInterval(ask, 60000);
+    // Safari may refuse until the page has been touched (after moving from one page to another), so any touch asks again.
+    ['click', 'touchend', 'pointerup', 'keydown'].forEach(function (ev) { document.addEventListener(ev, ask, { passive: true }); });
+    setInterval(ask, 15000);
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', I.stayAwake); else I.stayAwake();
 
