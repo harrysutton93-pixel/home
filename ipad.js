@@ -316,6 +316,50 @@
     return close;
   };
 
+  // ---------- keep the screen on while a page is showing (every page since 22 Dec 2026; was Home only) ----------
+  // The label is the element with id "awake" if the page has one (Home: full wording); otherwise a small dot is
+  // added to the top bar: green = the screen stays on, amber = it can sleep (tap it to ask again). Not on a phone.
+  I.phone = Math.min(screen.width, screen.height) < 600 || /[?&]phone\b/.test(location.search);
+  I.stayAwake = function () {
+    var el = I.$('awake'), top = document.querySelector('.top'), full = !!el, lock = null;
+    if (I.phone) { if (el) el.hidden = true; return; }
+    if (!el) { if (!top) return; el = I.h('div', 'sync awake dot'); el.id = 'awake'; top.insertBefore(el, top.querySelector('.nav')); }
+    function label(on, why) {
+      I.clear(el);
+      el.className = 'sync awake' + (full ? '' : ' dot') + (on ? '' : ' off');
+      el.appendChild(I.h('i'));
+      var text = on ? 'Screen stays on' : (why || 'Screen can sleep · tap');
+      if (full) el.appendChild(document.createTextNode(text)); else el.title = text;
+    }
+    function ask() {
+      if (!('wakeLock' in navigator)) { label(false, 'Screen can sleep (set Auto-Lock to Never)'); return; }
+      if (lock || document.hidden) return;
+      navigator.wakeLock.request('screen').then(function (l) {
+        lock = l;
+        label(true);
+        l.addEventListener('release', function () { lock = null; label(false); if (!document.hidden) setTimeout(ask, 1000); });
+      }, function () { label(false); });
+    }
+    label(false);
+    ask();
+    document.addEventListener('visibilitychange', ask);
+    window.addEventListener('pageshow', ask);
+    document.addEventListener('click', ask);
+    setInterval(ask, 60000);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', I.stayAwake); else I.stayAwake();
+
+  // ---------- photos (22 Dec 2026) ----------
+  // The photos on the public site are scrambled on the Mac (tools/photos_public.js: AES-256-GCM, the key made from
+  // this device's secret). I.unseal(bytes) gives the plain bytes back; it fails on a device without the right key.
+  var photoKey = null;
+  I.unseal = function (buf) {
+    if (!CLOUD || !window.crypto || !crypto.subtle) return Promise.reject(new Error('No key'));
+    photoKey = photoKey || crypto.subtle.digest('SHA-256', new TextEncoder().encode('ipad-photos-v1|' + CLOUD.key))
+      .then(function (raw) { return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']); });
+    return photoKey.then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(buf, 0, 12) }, k, new Uint8Array(buf, 12)); });
+  };
+
   // Moves arr[i] up or down among the items that pass `same` (its visible neighbours).
   I.move = function (arr, i, dir, same) {
     for (var j = i + dir; j >= 0 && j < arr.length; j += dir) {

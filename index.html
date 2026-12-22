@@ -13,22 +13,28 @@
   <title>Home</title>
   <link rel="apple-touch-icon" href="home-icon.png">
   <link rel="stylesheet" href="ipad.css">
-  <!-- iPad Home Screen app: the glance page (added 7 Dec 2026). Clock, weather, a satellite picture, TTC and Bike Share.
-       Everything is read straight from public services (Open-Meteo, NOAA, TTC, Bike Share Toronto): no token, no
-       Google script, and nothing from the Mac except this page. While it is on screen it asks the iPad not to sleep. -->
+  <!-- iPad Home Screen app: the glance page (added 7 Dec 2026). Clock, weather, a weather map, photos, TTC and Bike Share.
+       Everything but the photos is read straight from public services (Open-Meteo, Windy, TTC, Bike Share Toronto):
+       no token, no Google script. While it is on screen it asks the iPad not to sleep (ipad.js).
+       22 Dec 2026: the NOAA satellite picture became a Windy map with layer buttons (satellite, radar, rain, wind,
+       temperature, cloud); new Photos card (the Frame album with "On this day" woven in). The photos sit scrambled
+       in p/ on the public site (tools/photos_public.js) and only show on a device that holds the key. -->
   <style>
     /* Upright iPad: two columns of cards. The two wrappers (.colL, .colR) only matter in landscape. */
-    .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "clock wx" "sat sat" "ttc ttc" "bikes bikes"; gap: 12px; }
-    .colL, .colR { display: contents; }
-    .clock { grid-area: clock; } .wx { grid-area: wx; } .sat { grid-area: sat; } .ttc { grid-area: ttc; } .bikes { grid-area: bikes; }
-    @media (max-width: 620px) { .grid { grid-template-columns: 1fr; grid-template-areas: "clock" "wx" "sat" "ttc" "bikes"; } }
-    /* Landscape iPad: the whole page fits the screen. Left: clock, weather, bikes. Right: the satellite picture
-       (it takes whatever height is left) over the TTC list. */
+    .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "clock wx" "sat photo" "ttc ttc" "bikes bikes"; gap: 12px; }
+    .grid.nophoto { grid-template-areas: "clock wx" "sat sat" "ttc ttc" "bikes bikes"; }
+    .colL, .colR, .rowT { display: contents; }
+    .clock { grid-area: clock; } .wx { grid-area: wx; } .sat { grid-area: sat; } .photo { grid-area: photo; } .ttc { grid-area: ttc; } .bikes { grid-area: bikes; }
+    @media (max-width: 620px) { .grid, .grid.nophoto { grid-template-columns: 1fr; grid-template-areas: "clock" "wx" "photo" "sat" "ttc" "bikes"; } }
+    /* Landscape iPad: the whole page fits the screen. Left: clock, weather, bikes. Right: the map and the photo
+       side by side (they take whatever height is left) over the TTC list. */
     @media (min-width: 901px) {
       .grid { display: flex; height: calc(100vh - 88px); height: calc(100dvh - 88px); min-height: 640px; }
       .colL, .colR { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
       .colL { flex: 0.6; min-width: 330px; } .colR { flex: 1; }
-      .wx { flex: 1; overflow: hidden; } .sat { flex: 1; min-height: 0; }
+      .wx { flex: 1; overflow: hidden; }
+      .rowT { display: flex; gap: 12px; flex: 1; min-height: 0; }
+      .sat { flex: 1.5; min-width: 0; min-height: 0; } .photo { flex: 1; min-width: 0; min-height: 0; }
       .w-day:nth-child(n+3) { display: none; }
       .clock .time { font-size: 58px; }
       .w-day { padding: 3px 2px; }
@@ -67,14 +73,28 @@
     .w-bike.maybe { background: var(--draft-bg); color: var(--draft); }
     .w-bike.no { background: var(--sub-bg); color: var(--sub); }
 
-    .sat { display: flex; flex-direction: column; }
-    .sat-box { position: relative; flex: 1; min-height: 200px; border-radius: 12px; overflow: hidden; background: #14141a; cursor: pointer; }
-    @media (max-width: 900px) { .sat-box { flex: none; aspect-ratio: 2 / 1; min-height: 0; } }
-    .sat-pan { position: absolute; }
-    .sat-pan img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
-    .sat-pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; background: #ff4d4d; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35); }
-    .sat-tag { position: absolute; left: 10px; bottom: 9px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, 0.5); border-radius: 999px; padding: 4px 10px; }
-    .sat-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #bbb; font-size: 14px; }
+    .sat, .photo { display: flex; flex-direction: column; }
+    .sat-box { position: relative; flex: 1; min-height: 200px; border-radius: 12px; overflow: hidden; background: #14141a; }
+    @media (max-width: 900px) { .sat-box { flex: none; aspect-ratio: 1 / 1; min-height: 0; } .grid.nophoto .sat-box { aspect-ratio: 2 / 1; } }
+    @media (max-width: 620px) { .sat-box, .grid.nophoto .sat-box { aspect-ratio: 4 / 3; } }
+    .sat-box iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .sat-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #bbb; font-size: 14px; text-align: center; padding: 12px; }
+    /* layer and mode buttons in a card's title */
+    .seg { display: flex; gap: 2px; background: var(--bg); border-radius: 999px; padding: 2px; letter-spacing: 0; text-transform: none; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .seg::-webkit-scrollbar { display: none; }
+    .seg button { font-size: 12px; font-weight: 700; color: var(--muted); padding: 4px 7px; border-radius: 999px; white-space: nowrap; }
+    .seg button.on { background: var(--ink); color: var(--card); }
+    /* photos: two layers that cross-fade; the picture is shown whole over a blurred copy of itself */
+    .ph-box { cursor: pointer; }
+    .ph-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; background: #14141a; overflow: hidden; }
+    .ph-layer.on { opacity: 1; }
+    .ph-layer .blur { position: absolute; inset: -30px; background-size: cover; background-position: center; filter: blur(22px) brightness(0.6); }
+    .ph-layer .pic { position: absolute; inset: 0; background-size: contain; background-repeat: no-repeat; background-position: center; }
+    .ph-cap { position: absolute; left: 10px; bottom: 9px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, 0.5); border-radius: 999px; padding: 4px 10px; }
+    .ph-cap:empty { display: none; }
+    .ph-full { position: fixed; inset: 0; z-index: 500; background: #000; cursor: pointer; }
+    .ph-full .ph-cap { left: 22px; bottom: 22px; font-size: 16px; padding: 7px 14px; }
+    .ph-full .hint { position: absolute; right: 22px; bottom: 22px; font-size: 13px; color: rgba(255, 255, 255, 0.55); }
     .credit { font-size: 11px; color: var(--faint); margin-top: 6px; }
 
     .stop + .stop, #ttcAlerts { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
@@ -91,13 +111,13 @@
     .line .to b { font-size: 14px; }
     .line .to span { font-size: 11px; color: var(--muted); }
     /* Phone: buses and bikes first, then the weather and the picture; no clock (the phone has one). */
-    .phone .grid { display: grid; grid-template-columns: 1fr; grid-template-areas: "ttc" "bikes" "wx" "sat"; height: auto; min-height: 0; }
-    .phone .colL, .phone .colR { display: contents; }
+    .phone .grid, .phone .grid.nophoto { display: grid; grid-template-columns: 1fr; grid-template-areas: "ttc" "bikes" "wx" "photo" "sat"; height: auto; min-height: 0; }
+    .phone .colL, .phone .colR, .phone .rowT { display: contents; }
     .phone .wx { overflow: visible; }
     .phone .clock { display: none; }
     .phone .top h1 { font-size: 20px; }
     .phone .nav a { padding: 6px 8px; font-size: 12px; }
-    .phone .sat-box { flex: none; aspect-ratio: 640 / 490; min-height: 0; }
+    .phone .sat-box { flex: none; aspect-ratio: 4 / 3; min-height: 0; }
     .phone .w-day:nth-child(n+4) { display: flex; }
     .phone .clock .time { font-size: 76px; }
     .mins { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -124,9 +144,6 @@
     .bk-n.zero b { color: var(--bad); }
     .where { font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--accent); background: var(--bg); border-radius: 999px; padding: 4px 10px; }
     .stale { font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--faint); }
-    .awake { cursor: pointer; }
-    .awake.off { color: var(--warn); }
-    .awake.off i { background: var(--warn); }
   </style>
 </head>
 <body>
@@ -137,7 +154,7 @@
     <div class="sync awake" id="awake"></div>
   </div>
 
-  <div class="grid">
+  <div class="grid nophoto" id="grid">
    <div class="colL">
     <section class="card clock">
       <div class="time"><b id="hm">--:--</b><span id="ampm"></span></div>
@@ -152,15 +169,18 @@
     </section>
    </div>
    <div class="colR">
+    <div class="rowT">
     <section class="card sat">
-      <h2>Satellite <span class="stale" id="satTime"></span><span class="grow"></span><button class="where" id="satZoom">Wider view</button></h2>
-      <div class="sat-box" id="satBox">
-        <div class="sat-pan" id="satPan"><img id="satImg" alt="Satellite picture of the Great Lakes"><div class="sat-pin" id="satPin" title="Toronto"></div></div>
-        <div class="sat-msg" id="satMsg">Loading the satellite picture…</div>
-        <div class="sat-tag"><span style="color:#ff4d4d">●</span> Toronto</div>
-      </div>
-      <div class="credit">GOES-19 GeoColor · NOAA / NESDIS / STAR · a new picture about every 5 minutes · tap to zoom</div>
+      <h2>Map<span class="grow"></span><span class="seg" id="mapTabs"></span></h2>
+      <div class="sat-box" id="mapBox"><div class="sat-msg" id="mapMsg">Loading the map…</div></div>
+      <div class="credit" id="mapCredit">Windy.com · drag or pinch to move · ▶ plays the loop</div>
     </section>
+    <section class="card photo" id="photoCard" hidden>
+      <h2>Photos<span class="grow"></span><span class="seg" id="photoTabs"></span></h2>
+      <div class="sat-box ph-box" id="photoBox"><div class="ph-layer"></div><div class="ph-layer"></div><div class="ph-cap" id="photoCap"></div></div>
+      <div class="credit" id="photoCredit">Tap for full screen</div>
+    </section>
+    </div>
 
     <section class="card ttc">
       <h2>TTC <span class="stale" id="ttcTime"></span><span class="grow"></span><button class="where" id="ttcWhere"></button></h2>
@@ -214,33 +234,6 @@
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) jobs.forEach(function (j) { if (Date.now() - j.at >= j.ms) run(j); });
     });
-
-    // ---------- keep the screen on while this page is showing ----------
-    var lock = null;
-    function awakeLabel(on, why) {
-      var el = clear($('awake'));
-      el.className = 'sync awake' + (on ? '' : ' off');
-      el.appendChild(h('i'));
-      el.appendChild(document.createTextNode(on ? 'Screen stays on' : (why || 'Screen can sleep · tap')));
-    }
-    function stayAwake() {
-      if (!('wakeLock' in navigator)) { awakeLabel(false, 'Screen can sleep (set Auto-Lock to Never)'); return; }
-      if (lock || document.hidden) return;
-      navigator.wakeLock.request('screen').then(function (l) {
-        lock = l;
-        awakeLabel(true);
-        l.addEventListener('release', function () { lock = null; awakeLabel(false); if (!document.hidden) setTimeout(stayAwake, 1000); });
-      }, function () { awakeLabel(false); });
-    }
-    if (PHONE) $('awake').hidden = true;
-    else {
-      awakeLabel(false);
-      stayAwake();
-      document.addEventListener('visibilitychange', stayAwake);
-      window.addEventListener('pageshow', stayAwake);
-      document.addEventListener('click', stayAwake);
-      setInterval(stayAwake, 60000);
-    }
 
     // ---------- clock ----------
     var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -375,48 +368,133 @@
       return { kind: 'yes', text: 'Good bike day · dry, ' + temp + '° ' + when };
     }
 
-    // ---------- satellite: NOAA GOES-19 GeoColor, Great Lakes sector (a plain picture, redrawn about every 5 min) ----------
-    // The picture is 1200 x 1200. Close view = the part around Lake Ontario; wide view = the whole picture.
-    var SAT = 'https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/cgl/GEOCOLOR/1200x1200.jpg';
-    var TORONTO = { x: 915, y: 392 }, CLOSE = { w: 640, h: 490 };
-    var wide = I.recall('home.satWide') === true;
-    function layoutSat() {
-      var box = $('satBox'), bw = box.clientWidth, bh = box.clientHeight, pan = $('satPan');
-      if (!bw || !bh) return;
-      // Scale so the chosen region covers the card, centred on Toronto (close) or on the picture (wide), kept inside the picture.
-      var rw = wide ? 1200 : CLOSE.w, rh = wide ? 1200 : CLOSE.h;
-      var s = Math.max(bw / rw, bh / rh), size = 1200 * s;
-      var cx = wide ? 600 : TORONTO.x, cy = wide ? 600 : TORONTO.y;
-      var left = Math.min(0, Math.max(bw - size, bw / 2 - cx * s)), top = Math.min(0, Math.max(bh - size, bh / 2 - cy * s));
-      pan.style.width = pan.style.height = size + 'px';
-      pan.style.left = left + 'px';
-      pan.style.top = top + 'px';
-      $('satPin').style.left = (TORONTO.x * s) + 'px';
-      $('satPin').style.top = (TORONTO.y * s) + 'px';
-      $('satZoom').textContent = wide ? 'Closer view' : 'Wider view';
+    // ---------- weather map: Windy's embedded map, one layer at a time (22 Dec 2026; was a NOAA satellite picture) ----------
+    // The buttons swap the layer by loading the map again with another "overlay". The choice is remembered.
+    var LAYERS = [['satellite', 'Satellite'], ['radar', 'Radar'], ['rain', 'Rain'], ['wind', 'Wind'], ['temp', 'Temp'], ['clouds', 'Cloud']];
+    var layer = I.recall('home.mapLayer') || 'satellite', mapAt = 0;
+    if (!LAYERS.some(function (l) { return l[0] === layer; })) layer = 'satellite';
+    function mapUrl() {
+      return 'https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=%C2%B0C&metricWind=km%2Fh' +
+        '&zoom=' + ($('mapBox').clientWidth < 420 ? 6 : 7) + '&overlay=' + layer + '&product=' + (layer === 'radar' || layer === 'satellite' ? layer : 'ecmwf') +
+        '&level=surface&lat=' + C.lat + '&lon=' + C.lon + '&marker=true&message=true';
     }
-    function loadSat() {
-      var img = new Image(), url = SAT + '?t=' + Math.floor(Date.now() / 300000);
-      img.onload = function () {
-        $('satImg').src = url;
-        $('satMsg').hidden = true;
-        layoutSat();
-        // When the picture was made, from the file's own date (the page has no other way to read it).
-        fetch(url, { method: 'HEAD' }).then(function (r) {
-          var lm = r.headers.get('Last-Modified');
-          $('satTime').textContent = lm ? '· ' + hhmm(new Date(lm)) : '';
-        }).catch(function () { $('satTime').textContent = ''; });
-      };
-      img.onerror = function () {
-        if (!$('satImg').src) { $('satMsg').hidden = false; $('satMsg').textContent = 'Satellite picture unavailable'; }
-        else $('satTime').textContent = '· not refreshed';
-      };
-      img.src = url;
+    function drawMapTabs() {
+      var el = clear($('mapTabs'));
+      LAYERS.forEach(function (l) {
+        el.appendChild(I.tap(h('button', l[0] === layer ? 'on' : null, l[1]), function () { layer = l[0]; I.keep('home.mapLayer', layer); drawMapTabs(); loadMap(true); }));
+      });
     }
-    function toggleSat(e) { e.stopPropagation(); wide = !wide; I.keep('home.satWide', wide); layoutSat(); }
-    $('satBox').addEventListener('click', toggleSat);
-    $('satZoom').addEventListener('click', toggleSat);
-    window.addEventListener('resize', layoutSat);
+    // Loaded again every 30 minutes so the picture stays current, and at once when a layer is chosen.
+    function loadMap(now) {
+      if (now !== true && Date.now() - mapAt < 29 * 60000) return;
+      var box = $('mapBox'), old = box.querySelector('iframe');
+      if (!navigator.onLine) { if (!old) $('mapMsg').textContent = 'The map needs the internet'; return; }
+      var f = document.createElement('iframe');
+      f.title = 'Weather map'; f.setAttribute('loading', 'eager'); f.setAttribute('referrerpolicy', 'no-referrer');
+      f.src = mapUrl();
+      f.addEventListener('load', function () { $('mapMsg').hidden = true; if (old) old.remove(); });
+      box.appendChild(f);
+      if (old) setTimeout(function () { if (old.parentNode) old.remove(); }, 15000);
+      mapAt = Date.now();
+    }
+    window.addEventListener('online', function () { if (!$('mapBox').querySelector('iframe')) loadMap(true); });
+
+    // ---------- photos: the Frame album, with today's "On this day" photos woven in ----------
+    // p/index.bin lists the photos (scrambled, like the photos themselves): { album: [file], otd: { MMDD: [[file, year]] } }.
+    // "Album" shows the album in a shuffled order with today's On this day photos in every third place;
+    // "On this day" shows only those (a quiet date widens to the week around it). Tap the photo for full screen.
+    var PH = { list: null, mode: I.recall('home.photoMode') === 'otd' ? 'otd' : 'album', order: [], i: -1, front: 0, cur: null, timer: 0, full: null, urls: [] };
+    var PHOTO_MS = 45000;
+    function unsealed(file) {
+      return fetch('p/' + file).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(I.unseal);
+    }
+    function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+    function otdToday(spread) {
+      var out = [], now = new Date();
+      for (var o = -spread; o <= spread; o++) {
+        var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + o), mmdd = pad(d.getMonth() + 1) + pad(d.getDate());
+        ((PH.list.otd || {})[mmdd] || []).forEach(function (x) { out.push({ f: x[0], year: x[1], otd: true, exact: o === 0 }); });
+      }
+      return out;
+    }
+    function photoCaption(p) {
+      if (!p || !p.otd) return '';
+      var yrs = new Date().getFullYear() - p.year;
+      return (p.exact ? 'On this day' : 'This week') + ' · ' + p.year + ' (' + yrs + (yrs === 1 ? ' year' : ' years') + ' ago)';
+    }
+    function buildPhotoOrder() {
+      var base = shuffle(PH.list.album || []).map(function (f) { return { f: f }; }), otd = shuffle(otdToday(0)), order = [], j = 0;
+      if (PH.mode === 'otd') { order = otd.length >= 4 ? otd : shuffle(otdToday(3)); }
+      else {
+        base.forEach(function (p, i) { if (otd.length && i % 3 === 1) order.push(otd[j++ % otd.length]); order.push(p); });
+        if (!base.length) order = otd;
+      }
+      PH.order = order; PH.i = -1; PH.day = new Date().getDate();
+    }
+    function paintPhoto(box, p, url) {
+      var layers = box.querySelectorAll('.ph-layer'), front = box === $('photoBox') ? PH.front : PH.fullFront, next = layers[1 - front];
+      clear(next);
+      var blur = h('div', 'blur'), pic = h('div', 'pic');
+      blur.style.backgroundImage = pic.style.backgroundImage = 'url(' + url + ')';
+      next.appendChild(blur); next.appendChild(pic);
+      next.classList.add('on'); layers[front].classList.remove('on');
+      if (box === $('photoBox')) PH.front = 1 - front; else PH.fullFront = 1 - front;
+      box.querySelector('.ph-cap').textContent = photoCaption(p);
+    }
+    function nextPhoto() {
+      clearTimeout(PH.timer);
+      if (!PH.list) return;
+      if (new Date().getDate() !== PH.day) buildPhotoOrder(); // past midnight: a new "On this day"
+      if (!PH.order.length) {
+        $('photoCap').textContent = PH.mode === 'otd' ? 'No "On this day" photos this week' : 'No photos';
+        return;
+      }
+      if (document.hidden) { PH.timer = setTimeout(nextPhoto, PHOTO_MS); return; }
+      PH.i = (PH.i + 1) % PH.order.length;
+      var p = PH.order[PH.i];
+      unsealed(p.f).then(function (buf) {
+        var url = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })), img = new Image();
+        img.onload = function () {
+          PH.cur = { p: p, url: url };
+          paintPhoto($('photoBox'), p, url);
+          if (PH.full) paintPhoto(PH.full, p, url);
+          PH.urls.push(url);
+          while (PH.urls.length > 3) URL.revokeObjectURL(PH.urls.shift()); // the two on screen, and one fading out
+          PH.timer = setTimeout(nextPhoto, PHOTO_MS);
+        };
+        img.onerror = function () { PH.timer = setTimeout(nextPhoto, 3000); };
+        img.src = url;
+      }, function () { PH.timer = setTimeout(nextPhoto, navigator.onLine ? 5000 : 30000); }); // not reachable or not kept yet: try the next one
+    }
+    function drawPhotoTabs() {
+      var el = clear($('photoTabs'));
+      [['album', 'Album'], ['otd', 'On this day']].forEach(function (m) {
+        el.appendChild(I.tap(h('button', m[0] === PH.mode ? 'on' : null, m[1]), function () {
+          PH.mode = m[0]; I.keep('home.photoMode', PH.mode); drawPhotoTabs(); buildPhotoOrder(); nextPhoto();
+        }));
+      });
+    }
+    function photoFull() {
+      if (PH.full) { PH.full.remove(); PH.full = null; return; }
+      var f = h('div', 'ph-full', null, h('div', 'ph-layer'), h('div', 'ph-layer'), h('div', 'ph-cap'), h('div', 'hint', 'Tap to close · swipe for the next'));
+      var x0 = null;
+      f.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+      f.addEventListener('touchend', function (e) { if (x0 != null && Math.abs(e.changedTouches[0].clientX - x0) > 50) { f.swiped = true; nextPhoto(); } x0 = null; });
+      f.addEventListener('click', function () { if (f.swiped) { f.swiped = false; return; } photoFull(); });
+      document.body.appendChild(f);
+      PH.full = f; PH.fullFront = 0;
+      if (PH.cur) paintPhoto(f, PH.cur.p, PH.cur.url);
+    }
+    function loadPhotos() {
+      if (!I.cloud || PH.list) return;
+      unsealed('index.bin').then(function (buf) {
+        PH.list = JSON.parse(new TextDecoder().decode(buf));
+        $('photoCard').hidden = false;
+        $('grid').classList.remove('nophoto');
+        drawPhotoTabs(); buildPhotoOrder(); nextPhoto();
+      }, function () { /* no photos on this copy of the pages, or not this device's key: the card stays away */ });
+    }
+    $('photoBox').addEventListener('click', photoFull);
 
     // ---------- where the iPad is: shared by the TTC and Bike Share cards ----------
     // "Near me" asks the iPad for its position (kept only in this page's memory, never saved or sent anywhere);
@@ -596,9 +674,10 @@
 
     // ---------- start ----------
     renderWeather();
-    layoutSat();
+    drawMapTabs();
     every(loadWeather, 15 * 60000);
-    every(loadSat, 5 * 60000);
+    every(loadMap, 60000);
+    every(loadPhotos, 10 * 60000);
     whereLabel();
     every(loadTtc, 30000);
     if (!PUBLIC) every(loadAlerts, 5 * 60000);

@@ -17,9 +17,11 @@
          healthkit  what the iPhone's Health app holds (steps, sleep, and optionally workouts, food and a few other
                     figures), sent by the "Health sync" shortcut on the phone to the Google script (op "health-in").
                     This page only reads it.
-         health     what is typed here: the goals and their ticks, the step, sleep and food targets, food entries,
-                    and other exercise (squash, a run). A goal with split: true (Bike) has a morning and an
-                    afternoon box each day; its log value is 1 morning, 2 afternoon, 3 both.
+         health     what is typed here: the goals and what was logged, the step, sleep and food targets, body weight,
+                    the usual meals and each day's food, and other exercise (squash, a run).
+       22 Dec 2026 (data version 2): Bike is two boxes a day (morning, evening) of 20 minutes; Swimming and Reading
+       take the minutes; Pull ups take the number done; all with calories worked out from the weight. Reading has
+       its own card. Food is "usual meals": saved once, then one tap a day. See the notes above each part.
        Set-up of the shortcut: iCloud Drive, Frame/Health sync set-up.md. -->
   <style>
     .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: start; }
@@ -94,7 +96,20 @@
     .orow { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; padding-top: 12px; border-top: 1px solid var(--line); }
     .orow .grow { flex: 1; }
     .orow .n { letter-spacing: 0; text-transform: none; font-weight: 600; font-size: 12px; color: var(--muted); }
-    .goal-row .past { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .goal-row .past { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.35; }
+    .stack { display: grid; gap: 12px; min-width: 0; }
+    .burn { font-size: 13px; color: var(--muted); background: var(--bg); border-radius: 10px; padding: 8px 12px; margin-bottom: 2px; display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
+    .burn b { font-size: 17px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .burn small { margin-left: auto; font-size: 11px; color: var(--faint); }
+    .mbtn { font-size: 12px; font-weight: 700; letter-spacing: 0; text-transform: none; padding: 5px 11px; border-radius: 999px; background: var(--bg); color: var(--ink); white-space: nowrap; }
+    .mbtn.main { background: var(--accent); color: #fff; }
+    .meals { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 6px; }
+    .meal { text-align: left; background: var(--bg); border-radius: 11px; padding: 8px 11px; min-width: 0; }
+    .meal b { display: block; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meal small { display: block; font-size: 11px; color: var(--muted); margin-top: 1px; }
+    .meal.on { background: var(--good); color: #fff; }
+    .meal.on small { color: rgba(255, 255, 255, 0.85); }
+    .pill.due { background: var(--accent); color: #fff; }
     .wkpick { display: flex; align-items: center; gap: 6px; letter-spacing: 0; text-transform: none; }
     .wkpick button { width: 28px; height: 28px; border-radius: 50%; background: var(--bg); font-size: 17px; font-weight: 700; line-height: 26px; }
     .wkpick span { font-size: 13px; color: var(--ink); font-weight: 700; }
@@ -138,17 +153,19 @@
     var DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     // What the page starts with. Everything here can be changed on the page (tap a goal's name, or the ••• menu).
     var START = {
-      stepGoal: 10000, sleepGoal: 8,
+      v: 2, stepGoal: 10000, sleepGoal: 8, weight: 70, // weight in kg, for the calories
       goals: [
-        { id: 'swim', name: 'Swimming', per: 'week', target: 2, unit: '', auto: 'swim' }, // also ticked by a swim recorded in Health
-        { id: 'pullups', name: 'Pull ups', per: 'day', target: 15, unit: 'pull ups' },
+        { id: 'bike', name: 'Bike', per: 'week', target: 0, unit: 'rides', split: true, min: 20, met: 6.8 }, // morning and evening boxes, 20 flat minutes each; target 0 = just counted
+        { id: 'swim', name: 'Swimming', per: 'week', target: 2, unit: '', auto: 'swim', log: 'min', min: 40, met: 5.8 }, // minutes typed; also filled by a swim recorded in Health
+        { id: 'pullups', name: 'Pull ups', per: 'day', target: 15, unit: 'pull ups', kcalEach: 1 },           // how many typed
         { id: 'core', name: 'Core exercises', per: 'week', target: 3, unit: '' },
-        { id: 'bike', name: 'Bike', per: 'week', target: 0, unit: 'rides', split: true } // morning and afternoon boxes; target 0 = just counted
+        { id: 'read', name: 'Reading', per: 'week', target: 5, unit: '', log: 'min', min: 30, card: 'read' }  // its own card; minutes typed
       ],
-      log: {},                                        // log[day][goal id] = 1 (done that day) or how many; split goals: 1 morning, 2 afternoon, 3 both
+      meals: [],                                      // the usual meals: [{ id, name, kcal, protein, carbs, fat, usual }]
+      log: {},                                        // log[day][goal id]: see "goals" below
       other: {},                                      // other[day] = [{ id, text, min, note }]: squash, a run, anything without a goal
       macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, // daily targets; 0 = none set
-      food: {}                                        // food[day] = [{ id, text, kcal, protein, carbs, fat }]
+      food: {}                                        // food[day] = [{ id, text, kcal, protein, carbs, fat, meal }]
     };
     var MAC = [['kcal', 'Calories', 'kcal'], ['protein', 'Protein', 'g'], ['carbs', 'Carbs', 'g'], ['fat', 'Fat', 'g']];
     var EXTRA = [['restingHR', 'Resting heart rate', 'bpm', 0, 'avg'], ['hrv', 'Heart rate variability', 'ms', 0, 'avg'], ['weight', 'Weight', 'kg', 1, 'last'],
@@ -174,12 +191,25 @@
     function bar(frac, cls) { var i = h('i', cls || null); i.style.width = Math.max(0, Math.min(100, frac * 100)) + '%'; return h('div', 'bar', null, i); }
 
     var hk = I.recall('healthkit') || null;   // the phone's Health data, as last read
-    var weekOff = 0;                          // which week the Goals card shows (0 = this week)
+    var weekOff = 0;                          // which week the Exercise and Reading cards show (0 = this week)
+    var foodOff = 0;                          // which day the Food card shows (0 = today)
     var store = new I.Store('health', render);
     I.onStatus = function () { I.syncLabel($('sync')); };
     I.nav($('nav'), 'health.html');
     function data() { return store.data() || START; }
-    function change(fn) { store.change(function (d) { ['log', 'food', 'macros', 'other'].forEach(function (k) { d[k] = d[k] || {}; }); d.goals = d.goals || []; fn(d); }); }
+    function change(fn) { store.change(function (d) { ['log', 'food', 'macros', 'other'].forEach(function (k) { d[k] = d[k] || {}; }); d.goals = d.goals || []; d.meals = d.meals || []; fn(d); }); }
+    // A copy saved before 22 Dec 2026 (no version): give the goals their new fields, add Reading and the weight.
+    // What was logged stays as it is: an old Swimming tick (1) now reads "done, time not typed".
+    function upgrade(d) {
+      var by = {};
+      START.goals.forEach(function (g) { by[g.id] = g; });
+      d.goals.forEach(function (g) { var n = by[g.id]; if (!n) return; ['log', 'min', 'met', 'kcalEach'].forEach(function (k) { if (g[k] == null && n[k] != null) g[k] = n[k]; }); });
+      if (!d.goals.some(function (g) { return g.id === 'read' || g.card === 'read'; })) d.goals.push(JSON.parse(JSON.stringify(by.read)));
+      var bike = d.goals.filter(function (g) { return g.id === 'bike'; })[0];
+      if (bike) { d.goals.splice(d.goals.indexOf(bike), 1); d.goals.unshift(bike); }
+      d.weight = d.weight || 70;
+      d.v = 2;
+    }
 
     // ---------- steps ----------
     function stepsToday(d, today) {
@@ -235,7 +265,7 @@
     function sleepCard(d, today) {
       var goal = (d.sleepGoal || 8) * 60, sl = (hk && hk.sleep) || {}, rows = [], tot = 0, n = 0, stages = false;
       for (var i = 0; i < 7; i++) { var day = add(today, -i), x = sl[day]; rows.push([day, x]); if (x) { var m = x.asleep || x.inBed; tot += m; n++; if (x.deep || x.rem || x.core) stages = true; } }
-      var c = card('c7', 'Sleep, last 7 nights', n ? 'average ' + hm(tot / n) : '');
+      var c = card('', 'Sleep, last 7 nights', n ? 'average ' + hm(tot / n) : '');
       if (!n) { c.appendChild(h('div', 'empty', hk ? 'No sleep in what the phone has sent. Sleep comes from an Apple Watch, a sleep tracker, or the iPhone\'s Sleep schedule.' : 'No sleep from the Health app yet.')); return c; }
       var scale = Math.max(goal * 1.2, 600); // minutes across the full track
       rows.forEach(function (r) {
@@ -261,14 +291,42 @@
       return c;
     }
 
-    // ---------- goals ----------
-    function swam(day) { return ((hk && hk.workouts && hk.workouts[day]) || []).some(function (w) { return /swim/i.test(w.kind); }); }
+    // ---------- goals: the Exercise card and the Reading card ----------
+    // How a day is filled in depends on the goal:
+    //   split        two boxes, AM and PM (Bike): value 1 morning, 2 evening, 3 both; each ride lasts g.min minutes
+    //   log: 'min'   the minutes are typed (Swimming, Reading); value = minutes (1 = done, time not typed: g.min is assumed)
+    //   every day with a number (Pull ups): how many is typed; value = the count
+    //   otherwise    a tick; value 1
+    // Calories: minutes x g.met x 3.5 x weight / 200 (the standard MET sum), plus g.kcalEach for each one counted.
+    function weight(d) { return +d.weight || 70; }
+    function perMin(d, met) { return (+met || 0) * 3.5 * weight(d) / 200; }
+    function swamMin(day) { var m = 0; ((hk && hk.workouts && hk.workouts[day]) || []).forEach(function (w) { if (/swim/i.test(w.kind)) m += w.min || 0; }); return m; }
     function typed(d, g, day) { return ((d.log || {})[day] || {})[g.id] || 0; }
-    function val(d, g, day) { var v = typed(d, g, day); return !v && g.auto === 'swim' && swam(day) ? 1 : v; }
+    function val(d, g, day) {
+      var v = typed(d, g, day);
+      if (!v && g.auto === 'swim') { var m = swamMin(day); if (m) return g.log === 'min' ? Math.max(2, m) : 1; }
+      return v;
+    }
+    function rides(v) { return (v & 1) + (v >> 1 & 1); } // a split goal's day: how many of morning and evening
+    function counted(g) { return !g.split && g.log !== 'min' && g.per === 'day' && g.target > 1; }
+    function minsOf(g, v) { return !v ? 0 : g.split ? rides(v) * (+g.min || 0) : g.log === 'min' ? (v === 1 ? (+g.min || 30) : v) : (+g.min || 0); }
+    function kcalOf(d, g, v) { return !v ? 0 : minsOf(g, v) * perMin(d, g.met) + (!g.split && g.log !== 'min' ? (counted(g) ? v : 1) * (+g.kcalEach || 0) : 0); }
     function okDay(d, g, day) { return g.per === 'day' ? val(d, g, day) >= g.target : val(d, g, day) > 0; }
-    function rides(v) { return (v & 1) + (v >> 1 & 1); } // a split goal's day: how many of morning and afternoon
     function weekCount(d, g, mon) { var n = 0; for (var i = 0; i < 7; i++) { if (g.split) n += rides(typed(d, g, add(mon, i))); else if (okDay(d, g, add(mon, i))) n++; } return n; }
+    function weekSum(d, g, mon, fn) { var n = 0; for (var i = 0; i < 7; i++) n += fn(g, val(d, g, add(mon, i))); return n; }
     function unitOf(g, n) { var u = g.unit || 'times'; return n === 1 ? u.replace(/s$/, '') : u; }
+    // Other exercise has no goal, so its effort is guessed from what it is called.
+    var OTHER_MET = [[/squash|tennis|badminton|racquet/i, 7.3], [/run|jog/i, 9], [/walk/i, 3.5], [/hik/i, 6], [/yoga|stretch|pilates/i, 2.8], [/weight|gym|lift|strength/i, 3.5],
+                     [/ski|skat|hockey|soccer|football|basket/i, 7], [/row|erg/i, 7], [/swim/i, 5.8], [/bike|cycl|spin/i, 6.8], [/climb/i, 6]];
+    function otherKcal(d, o) { var met = 5; OTHER_MET.some(function (m) { if (m[0].test(o.text)) { met = m[1]; return true; } }); return (+o.min || 0) * perMin(d, met); }
+    function inCard(g, which) { return (g.card || 'move') === which; }
+    // Calories from everything on the Exercise card for one day.
+    function dayKcal(d, day) {
+      var n = 0;
+      (d.goals || []).forEach(function (g) { if (inCard(g, 'move')) n += kcalOf(d, g, val(d, g, day)); });
+      ((d.other || {})[day] || []).forEach(function (o) { n += otherKcal(d, o); });
+      return n;
+    }
     function streak(d, g, today) {
       var n = 0, day;
       if (g.split && !g.target) return '';
@@ -284,30 +342,41 @@
         if (v) L[g.id] = v; else { delete L[g.id]; if (!Object.keys(L).length) delete d.log[day]; }
       });
     }
+    function lastTyped(d, g, today) { for (var i = 0; i < 90; i++) { var v = typed(d, g, add(today, -i)); if (v > 1) return v; } return 0; }
     function tapCell(g, day, today, bit) {
       if (day > today) return;
-      var d = data(), v = typed(d, g, day);
+      var d = data(), v = typed(d, g, day), shown = val(d, g, day);
       if (g.split) { setLog(g, day, (v & 3) ^ bit); return; }
-      if (g.per !== 'day') {
-        if (!v && val(d, g, day)) { I.toast('Counted from a swim recorded in the Health app.'); return; }
-        setLog(g, day, v ? 0 : 1);
-      } else if (!v) setLog(g, day, g.target); // one tap: the day's full number
-      else I.sheet({ title: g.name + ', ' + nice(day), value: { n: v }, fields: [{ key: 'n', type: 'number', label: 'How many' + (g.unit ? ' ' + g.unit : '') }],
-        save: function (x) { setLog(g, day, Math.max(0, Math.round(x.n || 0))); }, actions: [{ label: 'Clear this day', danger: true, run: function () { setLog(g, day, 0); } }] });
+      var clear = v ? [{ label: 'Clear this day', danger: true, run: function () { setLog(g, day, 0); } }] : [];
+      if (g.log === 'min') {
+        var start = shown > 1 ? shown : lastTyped(d, g, today) || +g.min || 30, per = perMin(d, g.met);
+        I.sheet({ title: g.name + ', ' + nice(day), value: { n: start }, fields: [{ key: 'n', type: 'number', label: 'Minutes' }],
+          hint: (!v && shown ? 'Filled in from a swim recorded in the Health app. ' : '') + (per ? 'About ' + num(per * 10) + ' kcal for every 10 minutes at ' + weight(d) + ' kg.' : ''),
+          save: function (x) { var n = Math.max(0, Math.round(x.n || 0)); setLog(g, day, n === 1 ? 2 : n); }, actions: clear });
+      } else if (counted(g)) {
+        I.sheet({ title: g.name + ', ' + nice(day), value: { n: v || lastTyped(d, g, today) || g.target }, fields: [{ key: 'n', type: 'number', label: 'How many' + (g.unit ? ' ' + g.unit : '') }],
+          hint: 'The goal is ' + g.target + '. Type what you did.',
+          save: function (x) { setLog(g, day, Math.max(0, Math.round(x.n || 0))); }, actions: clear });
+      } else setLog(g, day, v ? 0 : 1);
     }
-    function editGoal(g) {
-      var isNew = !g;
+    function editGoal(g, which) {
+      var isNew = !g, read = (g ? g.card : which) === 'read';
       I.sheet({
-        title: isNew ? 'New goal' : 'Goal', value: g || { name: '', per: 'week', target: 3, unit: '' },
-        fields: [{ key: 'name', type: 'text', label: 'Goal', required: true, placeholder: 'e.g. Yoga' },
+        title: isNew ? 'New goal' : 'Goal', value: g || (read ? { name: '', per: 'week', target: 5, unit: '', log: 'min', min: 30, card: 'read' } : { name: '', per: 'week', target: 3, unit: '', log: '' }),
+        fields: [{ key: 'name', type: 'text', label: 'Goal', required: true, placeholder: read ? 'e.g. Reading' : 'e.g. Yoga' },
                  { key: 'per', type: 'chips', label: 'How often', options: [['week', 'Times a week'], ['day', 'Every day']] },
                  { key: 'target', type: 'number', label: 'Times a week, or how many each day' },
+                 { key: 'log', type: 'chips', label: 'A day is filled in with', options: [['', 'A tick or a count'], ['min', 'The minutes']] },
                  { key: 'unit', type: 'text', label: 'Counted in (every-day goals; may be left empty)', placeholder: 'e.g. pull ups', caps: 'none' },
-                 { key: 'split', type: 'toggle', label: 'Twice a day', text: 'Morning and afternoon boxes' }],
-        hint: 'A weekly goal is ticked on the days it is done. An every-day goal with a number (15 pull ups) fills on one tap; tap again to change the number. With morning and afternoon boxes (bike to work) each box counts as one and the number is how many a week; 0 means no target, only a count.',
+                 { key: 'split', type: 'toggle', label: 'Twice a day', text: 'Morning and evening boxes' },
+                 { key: 'min', type: 'number', label: 'Minutes each time (a ride, a session; the usual time for a minutes goal)' }]
+          .concat(read ? [] : [{ key: 'met', type: 'number', label: 'Effort, for calories (0 = none)' }, { key: 'kcalEach', type: 'number', label: 'Calories for each one counted (0 = none)' }]),
+        hint: read ? 'Tap a day and type the minutes. Every day with a number means that many minutes each day.'
+          : 'Tick goals are ticked on the days they are done. Every day with a number (15 pull ups): tap a day and type how many. Minutes: tap a day and type how long. Morning and evening boxes (bike to work): each box is one ride; the number is how many a week, 0 for a count only. Effort is in METs: easy ride 4, ride to work 6.8, swimming lengths 5.8, hard lengths 9.8, core work 3.8.',
         save: function (x) {
-          if (x.split) { x.per = 'week'; x.target = Math.max(0, Math.round(x.target || 0)); }
+          if (x.split) { x.per = 'week'; x.log = ''; x.target = Math.max(0, Math.round(x.target || 0)); }
           else x.target = Math.max(1, Math.round(x.target || 1));
+          ['min', 'met', 'kcalEach'].forEach(function (k) { x[k] = Math.max(0, +x[k] || 0); });
           change(function (d) {
             if (isNew) { x.id = I.uid(); d.goals.push(x); return; }
             d.goals.forEach(function (o, i) { if (o.id === g.id) d.goals[i] = x; });
@@ -315,26 +384,37 @@
         },
         actions: isNew ? [] : [{ label: 'Remove goal', danger: true, run: function () {
           change(function (d) { d.goals = d.goals.filter(function (o) { return o.id !== g.id; }); });
-          I.toast('Goal removed. Its ticks are kept.', 'Undo', function () { store.undo(); });
+          I.toast('Goal removed. What was logged is kept.', 'Undo', function () { store.undo(); });
         } }]
       });
     }
-    function goalsCard(d, today) {
-      var mon = add(monday(today), weekOff * 7), pick = h('span', 'wkpick');
+    function goalsCard(d, today, which) {
+      var read = which === 'read', mon = add(monday(today), weekOff * 7), pick = h('span', 'wkpick');
       var prev = I.tap(h('button', null, '‹'), function () { weekOff--; render(); }), next = I.tap(h('button', null, '›'), function () { if (weekOff < 0) { weekOff++; render(); } });
       if (weekOff >= 0) next.style.visibility = 'hidden';
       pick.appendChild(prev);
       pick.appendChild(h('span', null, weekOff === 0 ? 'This week' : weekOff === -1 ? 'Last week' : 'Week of ' + nice(mon).slice(4)));
       pick.appendChild(next);
-      pick.appendChild(I.tap(h('button', 'add', '+'), function () { editGoal(null); }));
-      var c = card('c5', 'Exercise', pick);
-      if (!(d.goals || []).length) c.appendChild(h('div', 'empty', 'No goals. Tap + to add one.'));
-      (d.goals || []).forEach(function (g) {
+      pick.appendChild(I.tap(h('button', 'add', '+'), function () { editGoal(null, which); }));
+      var c = card('', read ? 'Reading' : 'Exercise', pick), goals = (d.goals || []).filter(function (g) { return inCard(g, which); });
+      if (!read) {
+        var wk = 0, td = dayKcal(d, today);
+        for (var k = 0; k < 7; k++) wk += dayKcal(d, add(mon, k));
+        var sum = h('div', 'burn', null, h('b', null, '≈ ' + num(wk) + ' kcal'), document.createTextNode(weekOff === 0 ? ' burned this week' + (td ? ' · ' + num(td) + ' today' : '') : ' burned that week'));
+        sum.appendChild(h('small', null, 'at ' + weight(d) + ' kg'));
+        c.appendChild(sum);
+      }
+      if (!goals.length) c.appendChild(h('div', 'empty', 'Nothing here. Tap + to add one.'));
+      goals.forEach(function (g) {
         var row = h('div', 'goal-row'), n = weekCount(d, g, mon), daysSoFar = weekOff < 0 ? 7 : dow(today) + 1;
-        var want = g.per === 'day' ? g.target + (g.unit ? ' ' + g.unit : '') + ' every day' : g.target + (g.target === 1 ? ' time' : ' times') + ' a week';
+        var want = g.per === 'day' ? g.target + (g.log === 'min' ? ' min' : g.unit ? ' ' + g.unit : '') + ' every day' : g.target + (g.target === 1 ? ' time' : ' times') + ' a week';
         var met = g.per === 'day' ? n >= daysSoFar : n >= g.target;
         var got = g.per === 'day' ? n + ' of ' + daysSoFar + (daysSoFar === 1 ? ' day' : ' days') : n + ' of ' + g.target;
-        if (g.split) { want = 'morning and afternoon' + (g.target ? ', ' + g.target + ' ' + unitOf(g, g.target) + ' a week' : ''); met = g.target > 0 && n >= g.target; if (!g.target) got = n + ' ' + unitOf(g, n); }
+        if (g.split) { want = 'morning and evening' + (g.min ? ', ' + g.min + ' min each' : '') + (g.target ? ', ' + g.target + ' a week' : ''); met = g.target > 0 && n >= g.target; if (!g.target) got = n + ' ' + unitOf(g, n); }
+        var kc = weekSum(d, g, mon, function (g, v) { return kcalOf(d, g, v); }), mins = weekSum(d, g, mon, minsOf), extra = [];
+        if (counted(g)) { var tot = weekSum(d, g, mon, function (g, v) { return v; }); if (tot) extra.push(num(tot) + (g.unit ? ' ' + g.unit : '')); }
+        if (mins && (g.log === 'min' || g.split)) extra.push(mins >= 120 ? hm(mins) : mins + ' min');
+        if (kc >= 0.5) extra.push('≈ ' + num(kc) + ' kcal');
         row.appendChild(I.tap(h('div', 'hd', null, h('span', 'nm', g.name), h('span', 'want', want), h('span', 'got' + (met ? ' met' : ''), (met ? '✓ ' : '') + got)), function () { editGoal(g); }));
         var cells = h('div', 'cells');
         for (var i = 0; i < 7; i++) (function (day) {
@@ -347,17 +427,17 @@
             return;
           }
           var cell = h('button', 'cell' + (ok ? ' done' : v ? ' part' : '') + (day === today ? ' now' : '') + (day > today ? ' later' : ''), DOW[dow(day)].toUpperCase());
-          cell.insertBefore(h('b', null, g.per === 'day' && g.target > 1 ? (v ? String(v) : '') : (v ? '✓' : '')), cell.firstChild);
+          cell.insertBefore(h('b', null, !v ? '' : (g.log === 'min' && v > 1) || counted(g) ? String(v) : '✓'), cell.firstChild);
           cells.appendChild(I.tap(cell, function () { tapCell(g, day, today); }));
         })(add(mon, i));
         row.appendChild(cells);
         var hist = [];
         for (var w = 1; w <= 4; w++) hist.push(weekCount(d, g, add(monday(today), -7 * w)));
         var st = streak(d, g, today);
-        row.appendChild(h('div', 'past', (st ? st + ' · ' : '') + 'Earlier weeks, latest first: ' + hist.join(', ') + (g.split ? ' ' + unitOf(g, 2) : g.per === 'day' ? ' days' : '')));
+        row.appendChild(h('div', 'past', (extra.length ? (weekOff === 0 ? 'This week: ' : 'That week: ') + extra.join(' · ') + '. ' : '') + (st ? st + ' · ' : '') + 'Earlier weeks, latest first: ' + hist.join(', ') + (g.split ? ' ' + unitOf(g, 2) : g.per === 'day' ? ' days' : '')));
         c.appendChild(row);
       });
-      otherRows(c, d, mon, today);
+      if (!read) otherRows(c, d, mon, today);
       return c;
     }
 
@@ -372,7 +452,7 @@
         title: isNew ? 'Other exercise' : 'Exercise', value: v,
         fields: [{ key: 'text', type: 'text', label: 'What', required: true, placeholder: 'e.g. Squash, Run' },
                  { key: 'day', type: 'chips', label: 'Day', options: days },
-                 { key: 'min', type: 'number', label: 'Minutes (may be left empty)' },
+                 { key: 'min', type: 'number', label: 'Minutes (needed for calories)' },
                  { key: 'note', type: 'text', label: 'Note (may be left empty)', placeholder: 'e.g. 5 km, or who you played' }],
         save: function (x) {
           var day = x.day; delete x.day;
@@ -399,31 +479,82 @@
       c.appendChild(hd);
       if (!list.length) c.appendChild(h('div', 'note', weekOff === 0 ? 'Squash, a run, anything else: tap + to add it.' : 'Nothing else that week.'));
       list.forEach(function (x) {
-        var s = h('span', null, x[1].text);
+        var s = h('span', null, x[1].text), kc = otherKcal(d, x[1]);
         s.appendChild(h('small', null, (x[0] === today ? 'Today' : nice(x[0])) + (x[1].note ? ' · ' + x[1].note : '')));
-        c.appendChild(I.tap(h('div', 'line', null, s, h('b', null, x[1].min ? x[1].min + ' min' : '')), function () { editOther(x[1], x[0], mon, today); }));
+        c.appendChild(I.tap(h('div', 'line', null, s, h('b', null, x[1].min ? x[1].min + ' min' + (kc ? ' · ≈ ' + num(kc) + ' kcal' : '') : '')), function () { editOther(x[1], x[0], mon, today); }));
       });
     }
 
-    // ---------- food ----------
+    // ---------- food: usual meals, one tap (22 Dec 2026) ----------
+    // d.meals = the meals eaten most days, each saved once with its numbers: [{ id, name, kcal, protein, carbs, fat, usual }].
+    // A day's food is still d.food[day] = [{ id, text, kcal, protein, carbs, fat, meal }]; meal = the usual meal it came from.
+    // Tapping a usual meal puts it in the day (tap again takes it out); "Usual day" puts in every meal marked usual.
     function dayFood(d, day) {
       var fromHk = hk && hk.nutrition && hk.nutrition[day], list = (d.food || {})[day] || [], sum = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
       if (fromHk && (fromHk.kcal || fromHk.protein || fromHk.carbs || fromHk.fat)) return { from: 'health', v: fromHk, list: list };
       list.forEach(function (f) { MAC.forEach(function (m) { sum[m[0]] += +f[m[0]] || 0; }); });
       return { from: list.length ? 'typed' : '', v: sum, list: list };
     }
+    function entryOf(m) { return { id: I.uid(), text: m.name, kcal: +m.kcal || 0, protein: +m.protein || 0, carbs: +m.carbs || 0, fat: +m.fat || 0, meal: m.id }; }
+    function toggleMeal(day, m) {
+      change(function (d) {
+        var L = d.food[day] = d.food[day] || [], at = -1;
+        L.forEach(function (f, i) { if (f.meal === m.id) at = i; });
+        if (at >= 0) L.splice(at, 1); else L.push(entryOf(m));
+        if (!L.length) delete d.food[day];
+      });
+    }
+    function usualDay(day) {
+      var n = 0;
+      change(function (d) {
+        var L = d.food[day] = d.food[day] || [];
+        (d.meals || []).forEach(function (m) { if (m.usual && !L.some(function (f) { return f.meal === m.id; })) { L.push(entryOf(m)); n++; } });
+        if (!L.length) delete d.food[day];
+      });
+      I.toast(n ? 'Usual day filled in: ' + n + (n === 1 ? ' meal.' : ' meals.') : 'Everything from the usual day is already there.', n ? 'Undo' : null, function () { store.undo(); });
+    }
+    function copyDay(from, to) {
+      change(function (d) { d.food[to] = (d.food[from] || []).map(function (f) { var x = JSON.parse(JSON.stringify(f)); x.id = I.uid(); return x; }); });
+      I.toast('Copied from ' + nice(from) + '.', 'Undo', function () { store.undo(); });
+    }
+    var FOODF = [{ key: 'kcal', type: 'number', label: 'Calories (kcal)' }, { key: 'protein', type: 'number', label: 'Protein (g)' }, { key: 'carbs', type: 'number', label: 'Carbs (g)' }, { key: 'fat', type: 'number', label: 'Fat (g)' }];
+    function editMeal(m) {
+      var isNew = !m;
+      I.sheet({
+        title: isNew ? 'New usual meal' : 'Usual meal', value: m || { name: '', kcal: '', protein: '', carbs: '', fat: '', usual: true },
+        fields: [{ key: 'name', type: 'text', label: 'Meal', required: true, placeholder: 'e.g. Breakfast: oats, banana, coffee' }].concat(FOODF,
+                 [{ key: 'usual', type: 'toggle', label: 'Usual day', text: 'Part of my usual day' }]),
+        hint: 'Saved once; after that it is one tap each day. "Usual day" fills in every meal marked as part of it. Changing a meal here does not change days already logged.',
+        save: function (x) {
+          x.name = String(x.name).trim(); MAC.forEach(function (k) { x[k[0]] = Math.max(0, +x[k[0]] || 0); }); x.usual = !!x.usual;
+          change(function (d) {
+            d.meals = d.meals || [];
+            if (isNew) { x.id = I.uid(); d.meals.push(x); } else d.meals.forEach(function (o, i) { if (o.id === m.id) d.meals[i] = x; });
+          });
+        },
+        actions: isNew ? [] : [{ label: 'Remove meal', danger: true, run: function () {
+          change(function (d) { d.meals = (d.meals || []).filter(function (o) { return o.id !== m.id; }); });
+          I.toast('Meal removed. Days already logged are kept.', 'Undo', function () { store.undo(); });
+        } }]
+      });
+    }
     function editFood(day, f) {
       var isNew = !f;
       I.sheet({
-        title: isNew ? 'Add food' : 'Food', again: isNew, value: f || { text: '', kcal: '', protein: '', carbs: '', fat: '' },
-        fields: [{ key: 'text', type: 'text', label: 'What', required: true, placeholder: 'e.g. Chicken and rice' }, { key: 'kcal', type: 'number', label: 'Calories (kcal)' },
-                 { key: 'protein', type: 'number', label: 'Protein (g)' }, { key: 'carbs', type: 'number', label: 'Carbs (g)' }, { key: 'fat', type: 'number', label: 'Fat (g)' }],
+        title: isNew ? 'Something else, ' + nice(day) : 'Food', again: isNew, value: f || { text: '', kcal: '', protein: '', carbs: '', fat: '', keep: false },
+        fields: [{ key: 'text', type: 'text', label: 'What', required: true, placeholder: 'e.g. Pizza, two slices' }].concat(FOODF,
+                 isNew ? [{ key: 'keep', type: 'toggle', label: 'Eat this often?', text: 'Also save it as a usual meal' }] : []),
         hint: 'Leave a box empty if you do not know it.',
         save: function (x) {
+          var keep = x.keep; delete x.keep;
           MAC.forEach(function (m) { x[m[0]] = Math.max(0, +x[m[0]] || 0); });
           change(function (d) {
             var L = d.food[day] = d.food[day] || [];
-            if (isNew) { x.id = I.uid(); L.push(x); } else L.forEach(function (o, i) { if (o.id === f.id) L[i] = x; });
+            if (isNew) {
+              x.id = I.uid();
+              if (keep) { var m = { id: I.uid(), name: String(x.text).trim(), kcal: x.kcal, protein: x.protein, carbs: x.carbs, fat: x.fat, usual: false }; (d.meals = d.meals || []).push(m); x.meal = m.id; }
+              L.push(x);
+            } else L.forEach(function (o, i) { if (o.id === f.id) L[i] = x; });
           });
         },
         actions: isNew ? [] : [{ label: 'Delete', danger: true, run: function () {
@@ -442,12 +573,14 @@
       });
     }
     function foodCard(d, today) {
-      var f = dayFood(d, today), tg = d.macros || {};
-      var right = h('span', 'wkpick');
-      right.appendChild(I.tap(h('button', 'pill', 'Targets'), editTargets));
-      right.lastChild.style.cssText = 'width:auto;height:auto;border-radius:999px;background:var(--bg);font-size:12px;padding:5px 11px;line-height:1.3';
-      right.appendChild(I.tap(h('button', 'add', '+'), function () { editFood(today, null); }));
-      var c = card('c6', 'Food today', right), tiles = h('div', 'mac');
+      var day = add(today, foodOff), f = dayFood(d, day), tg = d.macros || {}, meals = d.meals || [];
+      var pick = h('span', 'wkpick');
+      var prev = I.tap(h('button', null, '‹'), function () { if (foodOff > -13) { foodOff--; render(); } }), next = I.tap(h('button', null, '›'), function () { if (foodOff < 0) { foodOff++; render(); } });
+      if (foodOff >= 0) next.style.visibility = 'hidden';
+      pick.appendChild(prev);
+      pick.appendChild(h('span', null, foodOff === 0 ? 'Today' : foodOff === -1 ? 'Yesterday' : nice(day)));
+      pick.appendChild(next);
+      var c = card('', 'Food', pick), tiles = h('div', 'mac');
       MAC.forEach(function (m) {
         var v = f.v[m[0]] || 0, t = tg[m[0]] || 0, tile = h('div', 'tile', null, h('div', 'k', m[1]));
         var val = h('div', 'v', num(v)); val.appendChild(h('small', null, m[2])); tile.appendChild(val);
@@ -455,19 +588,46 @@
         tiles.appendChild(tile);
       });
       c.appendChild(tiles);
+
+      // The usual meals: one tap each.
+      var hd = h('div', 'mini orow', 'Usual meals');
+      hd.appendChild(h('span', 'grow'));
+      if (meals.some(function (m) { return m.usual; })) hd.appendChild(I.tap(h('button', 'mbtn main', 'Usual day'), function () { usualDay(day); }));
+      if (!f.list.length && ((d.food || {})[add(day, -1)] || []).length) hd.appendChild(I.tap(h('button', 'mbtn', 'Same as ' + (foodOff === 0 ? 'yesterday' : 'the day before')), function () { copyDay(add(day, -1), day); }));
+      var edit = h('button', 'mbtn', 'Edit');
+      hd.appendChild(I.tap(edit, function () {
+        I.menu(edit, meals.map(function (m) { return [m.name + ' · ' + num(m.kcal || 0) + ' kcal', function () { editMeal(m); }]; }).concat([['New usual meal…', function () { editMeal(null); }], ['Daily targets…', editTargets]]));
+      }));
+      c.appendChild(hd);
+      if (meals.length) {
+        var box = h('div', 'meals');
+        meals.forEach(function (m) {
+          var on = f.list.some(function (x) { return x.meal === m.id; }), b = h('button', 'meal' + (on ? ' on' : ''), null, h('b', null, (on ? '✓ ' : '') + m.name), h('small', null, num(m.kcal || 0) + ' kcal · P ' + num(m.protein || 0) + ' g'));
+          box.appendChild(I.tap(b, function () { toggleMeal(day, m); }));
+        });
+        c.appendChild(box);
+      } else c.appendChild(h('div', 'note', 'No usual meals saved yet. Tap Edit, then "New usual meal", once for each thing you eat most days. After that a day is a tap or two.'));
+
+      // What the day holds, and anything that is not a usual meal.
+      var oh = h('div', 'mini orow', foodOff === 0 ? 'Eaten today' : 'Eaten that day');
+      oh.appendChild(h('span', 'n', f.list.length ? String(f.list.length) : ''));
+      oh.appendChild(h('span', 'grow'));
+      oh.appendChild(I.tap(h('button', 'add', '+'), function () { editFood(day, null); }));
+      c.appendChild(oh);
       f.list.forEach(function (x) {
         var s = h('span', null, x.text);
         s.appendChild(h('small', null, 'P ' + num(x.protein || 0) + ' g · C ' + num(x.carbs || 0) + ' g · F ' + num(x.fat || 0) + ' g'));
-        c.appendChild(I.tap(h('div', 'line', null, s, h('b', null, num(x.kcal || 0) + ' kcal')), function () { editFood(today, x); }));
+        c.appendChild(I.tap(h('div', 'line', null, s, h('b', null, num(x.kcal || 0) + ' kcal')), function () { editFood(day, x); }));
       });
-      // The week before today, days that have anything.
+      // The week before, days that have anything; and what exercise burned.
       var days = 0, sum = { kcal: 0, protein: 0 };
       for (var i = 1; i <= 7; i++) { var p = dayFood(d, add(today, -i)); if (p.from) { days++; sum.kcal += p.v.kcal || 0; sum.protein += p.v.protein || 0; } }
-      var notes = [];
-      if (f.from === 'health') notes.push('Totals are what a food app has written into the Health app' + (f.list.length ? '; the entries typed here are not added on top' : '') + '.');
-      else if (!f.from) notes.push('Nothing yet today. Tap + to add a meal, or log in a food app that writes to the Health app and it appears here by itself.');
-      if (days) notes.push('Past 7 days (' + days + ' with entries): average ' + num(sum.kcal / days) + ' kcal and ' + num(sum.protein / days) + ' g protein a day.');
-      if (!MAC.some(function (m) { return tg[m[0]]; })) notes.push('No targets set: tap Targets.');
+      var notes = [], burned = dayKcal(d, day);
+      if (f.from === 'health') notes.push('Totals are what a food app has written into the Health app' + (f.list.length ? '; what is listed here is not added on top' : '') + '.');
+      else if (!f.list.length) notes.push('Nothing yet' + (foodOff === 0 ? ' today' : '') + '. Tap + for anything that is not a usual meal.');
+      if (burned >= 1) notes.push('Exercise ' + (foodOff === 0 ? 'today' : 'that day') + ' burned about ' + num(burned) + ' kcal' + '.');
+      if (days) notes.push('Past 7 days (' + days + ' with food logged): average ' + num(sum.kcal / days) + ' kcal and ' + num(sum.protein / days) + ' g protein a day.');
+      if (!MAC.some(function (m) { return tg[m[0]]; })) notes.push('No daily targets set (Edit, Daily targets).');
       c.appendChild(h('div', 'note', notes.join(' ')));
       return c;
     }
@@ -489,7 +649,7 @@
       var list = [];
       for (var i = 0; i < 7; i++) { var day = add(today, -i); (wk[day] || []).forEach(function (w) { list.push([day, w]); }); }
       if (!any && !list.length) return null;
-      var c = card('c6', 'Also from the Health app', list.length ? list.length + (list.length === 1 ? ' workout' : ' workouts') + ' in 7 days' : '');
+      var c = card('c12', 'Also from the Health app', list.length ? list.length + (list.length === 1 ? ' workout' : ' workouts') + ' in 7 days' : '');
       if (any) c.appendChild(tiles);
       if (list.length) {
         c.appendChild(h('div', 'mini', 'Workouts, last 7 days'));
@@ -508,7 +668,12 @@
         at.textContent = 'Health app sent ' + (ymd(when) === today ? '' : nice(ymd(when)) + ' ') + when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         at.className = 'asof' + (hrs > 30 ? ' old' : '');
       } else { at.textContent = 'No Health data yet'; at.className = 'asof'; }
-      [stepsToday, stepsWeek, sleepCard, goalsCard, foodCard, extraCard].forEach(function (fn) { var c = fn(d, today); if (c) grid.appendChild(c); });
+      if (store.data() && (store.data().v || 1) < 2) { change(upgrade); return; } // comes straight back here, upgraded
+      // Left column: Exercise over Reading. Right column: Sleep over Food.
+      var left = h('div', 'stack c5', null, goalsCard(d, today, 'move'), goalsCard(d, today, 'read')), right = h('div', 'stack c7', null, sleepCard(d, today), foodCard(d, today));
+      [stepsToday(d, today), stepsWeek(d, today), left, right, extraCard(d, today)].forEach(function (c) { if (c) grid.appendChild(c); });
+      // The Update button turns blue when the phone has not sent anything for three hours.
+      $('pull').className = 'pill' + (!hk || !hk.at || Date.now() - hk.at > 3 * 3600000 ? ' due' : '');
       I.onStatus();
     }
 
@@ -523,14 +688,15 @@
     $('more').addEventListener('click', function (e) {
       e.stopPropagation();
       I.menu($('more'), [
-        ['Step and sleep goals', function () {
+        ['Step and sleep goals, weight', function () {
           var d = data();
-          I.sheet({ title: 'Step and sleep goals', value: { stepGoal: d.stepGoal || 10000, sleepGoal: d.sleepGoal || 8 },
-            fields: [{ key: 'stepGoal', type: 'number', label: 'Steps a day' }, { key: 'sleepGoal', type: 'number', label: 'Hours of sleep a night' }],
-            save: function (x) { change(function (d) { d.stepGoal = Math.max(1000, Math.round(x.stepGoal || 10000)); d.sleepGoal = Math.min(12, Math.max(4, +x.sleepGoal || 8)); }); } });
+          I.sheet({ title: 'Goals and weight', value: { stepGoal: d.stepGoal || 10000, sleepGoal: d.sleepGoal || 8, weight: weight(d) },
+            fields: [{ key: 'stepGoal', type: 'number', label: 'Steps a day' }, { key: 'sleepGoal', type: 'number', label: 'Hours of sleep a night' }, { key: 'weight', type: 'number', label: 'Weight in kg (for the calories burned)' }],
+            save: function (x) { change(function (d) { d.stepGoal = Math.max(1000, Math.round(x.stepGoal || 10000)); d.sleepGoal = Math.min(12, Math.max(4, +x.sleepGoal || 8)); d.weight = Math.min(200, Math.max(30, +x.weight || 70)); }); } });
         }],
         ['Daily food targets', editTargets],
-        ['Add a goal', function () { editGoal(null); }],
+        ['New usual meal', function () { editMeal(null); }],
+        ['Add an exercise goal', function () { editGoal(null, 'move'); }],
         ['Add other exercise', function () { var t = ymd(new Date()); editOther(null, null, add(monday(t), weekOff * 7), t); }],
         ['Read the Health data again', function () { loadHk(); store.load(); }]
       ]);
@@ -541,10 +707,23 @@
     store.load().then(function () { if (store.data() == null && store.state === 'saved') store.set(JSON.parse(JSON.stringify(START))); });
     loadHk();
     var lastDay = ymd(new Date());
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) loadHk(); });
+    // Opening the page, or coming back to it, reads the newest copy the phone has sent. After Update is tapped the
+    // shortcut needs a few seconds to send, so on the way back the page looks again every 4 seconds for a minute.
+    var pulled = 0, chase = 0;
+    $('pull').addEventListener('click', function () { pulled = Date.now(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      loadHk();
+      if (Date.now() - pulled < 5 * 60000) {
+        pulled = 0;
+        var was = hk && hk.at, n = 0;
+        clearInterval(chase);
+        chase = setInterval(function () { if (++n > 15 || (hk && hk.at !== was)) { clearInterval(chase); return; } loadHk(); }, 4000);
+      }
+    });
     setInterval(function () {
       if (document.hidden) return;
-      if (ymd(new Date()) !== lastDay) { lastDay = ymd(new Date()); weekOff = 0; render(); } // past midnight
+      if (ymd(new Date()) !== lastDay) { lastDay = ymd(new Date()); weekOff = 0; foodOff = 0; render(); } // past midnight
       loadHk();
     }, 120000);
   })();

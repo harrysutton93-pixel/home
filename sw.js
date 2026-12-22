@@ -3,7 +3,7 @@
 // Each file is asked from the Mac first (3 seconds), so edits on the Mac still show; the kept copy is the fallback.
 // The week, patient and research data are not kept here: the pages already keep those themselves and send
 // edits to the Mac when it is back (ipad.js).
-var NAME = 'home-public-v5';
+var NAME = 'home-public-v6';
 var FILES = ['index.html', 'home.html', 'week.html', 'patients.html', 'research.html', 'hep.html', 'money.html', 'health.html', 'ipad.js', 'ipad.css', 'ttc-stops.json', 'hep-data.json', 'home-icon.png', 'week-icon.png', 'patients-icon.png', 'research-icon.png', 'hep-icon.png', 'money-icon.png', 'health-icon.png'];
 var BASE = new URL('./', self.location.href).pathname; // the folder this file is served from
 
@@ -30,6 +30,18 @@ self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== self.location.origin || u.pathname.indexOf(BASE) !== 0) return;
   var file = u.pathname.slice(BASE.length) || 'index.html';
+  // The scrambled photos (p/*.bin, 22 Dec 2026): a photo's file never changes, so the kept copy is used first and
+  // each one is fetched once. The list of photos (p/index.bin) is asked for afresh, with the kept copy as fallback.
+  if (/^p\/[\w-]+\.bin$/.test(file)) {
+    e.respondWith(caches.open('photos-v1').then(function (cache) {
+      var get = function () { return fetch(e.request).then(function (r) { if (r.ok) cache.put(file, r.clone()); return r; }); };
+      return cache.match(file).then(function (kept) {
+        if (file === 'p/index.bin') return get().catch(function () { return kept || Response.error(); });
+        return kept || get();
+      });
+    }));
+    return;
+  }
   if (FILES.indexOf(file) < 0) return;
   if (e.request.mode === 'navigate') e.waitUntil(topUp());
   e.respondWith(caches.open(NAME).then(function (cache) {

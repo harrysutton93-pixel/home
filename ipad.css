@@ -39,6 +39,10 @@ button { background: none; border: 0; cursor: pointer; -webkit-user-select: none
 .sync.saving i { background: var(--warn); }
 .sync.offline { color: var(--bad); }
 .sync.offline i { background: var(--bad); }
+.awake { cursor: pointer; }
+.awake.off { color: var(--warn); }
+.awake.off i { background: var(--warn); }
+.awake.dot { gap: 0; padding: 6px 2px; }
 .pill { font-size: 13px; font-weight: 700; padding: 7px 14px; border-radius: 999px; background: var(--card); color: var(--ink); white-space: nowrap; }
 .pill.main { background: var(--accent); color: #fff; }
 .notice { background: var(--draft-bg); color: var(--draft); border-radius: 14px; padding: 10px 14px; margin-bottom: 12px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 12px; }

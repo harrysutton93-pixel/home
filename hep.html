@@ -291,6 +291,27 @@
     if (c && c.id && c.key) Array.prototype.forEach.call(nav.querySelectorAll('a'), function (a) { a.href = a.getAttribute('href') + '#k=' + c.id + '.' + c.key; });
     else if (window.HEP_PUBLIC) Array.prototype.forEach.call(nav.querySelectorAll('a'), function (a) { if (!/^(home|hep)\.html$/.test(a.getAttribute('href'))) a.hidden = true; });
   })();
+  // Keep the screen on while this page is showing, as on the other pages (this page does not load ipad.js).
+  // The dot at the end of the switcher: green = stays on, amber = can sleep (tap to ask again). Not on a phone.
+  (function () {
+    if (Math.min(screen.width, screen.height) < 600 || !('wakeLock' in navigator)) return;
+    var dot = document.createElement('i'), lock = null;
+    dot.style.cssText = 'width:8px;height:8px;border-radius:50%;align-self:center;margin-left:6px;flex:none;background:#c98a00';
+    document.querySelector('.bf-nav').appendChild(dot);
+    function show(on) { dot.style.background = on ? '#1f9d55' : '#c98a00'; dot.title = on ? 'Screen stays on' : 'Screen can sleep'; }
+    function ask() {
+      if (lock || document.hidden) return;
+      navigator.wakeLock.request('screen').then(function (l) {
+        lock = l; show(true);
+        l.addEventListener('release', function () { lock = null; show(false); if (!document.hidden) setTimeout(ask, 1000); });
+      }, function () { show(false); });
+    }
+    ask();
+    document.addEventListener('visibilitychange', ask);
+    window.addEventListener('pageshow', ask);
+    document.addEventListener('click', ask);
+    setInterval(ask, 60000);
+  })();
   // Keep a copy of the pages on this device, so they open when the Mac can't be reached (sw.js).
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
   </script>
