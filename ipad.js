@@ -349,6 +349,30 @@
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', I.stayAwake); else I.stayAwake();
 
+  // ---------- pick up a new version of the page by itself (22 Dec 2026) ----------
+  // The pages stay open for days with the screen on, so they would never show a change made on the site. Every
+  // 10 minutes, and when the page comes back to the front, the page's own file is checked; if it has changed the
+  // page reloads, unless an editor sheet is open or an edit is still being saved (then it waits for the next check).
+  (function () {
+    var seen = null, at = 0;
+    function check() {
+      if (document.hidden || !navigator.onLine || Date.now() - at < 60000) return;
+      at = Date.now();
+      fetch(location.pathname + '?v=' + at, { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (t) {
+        if (!t) return;
+        var sig = t.length + ':' + t.split('').reduce(function (a, c) { return (a * 33 + c.charCodeAt(0)) | 0; }, 0);
+        if (seen == null) { seen = sig; return; }
+        if (sig === seen) return;
+        var busy = document.querySelector('.back, .ph-full') || stores.some(function (st) { return st.state !== 'saved'; });
+        if (!busy) location.reload();
+      }).catch(function () {});
+    }
+    // The first look, 20 seconds after opening, records what the site holds; later looks are compared with it.
+    setTimeout(check, 20000);
+    setInterval(check, 10 * 60000);
+    document.addEventListener('visibilitychange', check);
+  })();
+
   // ---------- photos (22 Dec 2026) ----------
   // The photos on the public site are scrambled on the Mac (tools/photos_public.js: AES-256-GCM, the key made from
   // this device's secret). I.unseal(bytes) gives the plain bytes back; it fails on a device without the right key.

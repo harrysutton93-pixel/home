@@ -3,7 +3,7 @@
 // Each file is asked from the Mac first (3 seconds), so edits on the Mac still show; the kept copy is the fallback.
 // The week, patient and research data are not kept here: the pages already keep those themselves and send
 // edits to the Mac when it is back (ipad.js).
-var NAME = 'home-public-v6';
+var NAME = 'home-public-v7';
 var FILES = ['index.html', 'home.html', 'week.html', 'patients.html', 'research.html', 'hep.html', 'money.html', 'health.html', 'ipad.js', 'ipad.css', 'ttc-stops.json', 'hep-data.json', 'home-icon.png', 'week-icon.png', 'patients-icon.png', 'research-icon.png', 'hep-icon.png', 'money-icon.png', 'health-icon.png'];
 var BASE = new URL('./', self.location.href).pathname; // the folder this file is served from
 
@@ -46,7 +46,8 @@ self.addEventListener('fetch', function (e) {
   if (e.request.mode === 'navigate') e.waitUntil(topUp());
   e.respondWith(caches.open(NAME).then(function (cache) {
     return cache.match(file).then(function (kept) {
-      var fresh = fetch(e.request).then(function (r) { if (r.ok) cache.put(file, r.clone()); return r; });
+      // 'no-cache': always check with the site, so a page changed there shows at once (the site lets browsers hold a file 10 minutes).
+      var fresh = fetch(u.href, { cache: 'no-cache' }).then(function (r) { if (r.ok) cache.put(file, r.clone()); return r; });
       if (!kept) return fresh;
       var slow = new Promise(function (done) { setTimeout(function () { done(kept); }, 3000); });
       return Promise.race([fresh.catch(function () { return kept; }), slow]);
