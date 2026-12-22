@@ -26,24 +26,30 @@
     .colL, .colR, .rowT { display: contents; }
     .clock { grid-area: clock; } .wx { grid-area: wx; } .sat { grid-area: sat; } .photo { grid-area: photo; } .ttc { grid-area: ttc; } .bikes { grid-area: bikes; }
     @media (max-width: 620px) { .grid, .grid.nophoto { grid-template-columns: 1fr; grid-template-areas: "clock" "wx" "photo" "sat" "ttc" "bikes"; } }
-    /* Landscape iPad: the whole page fits the screen. Left: clock, weather, bikes. Right: the map and the photo
-       side by side (they take whatever height is left) over the TTC list. */
+    /* Landscape iPad: the whole page fits the screen. Left: weather, TTC, bikes (the time moves into the top bar).
+       Right, all of it: the map over the photo. Nothing on the right depends on what loads on the left. */
     @media (min-width: 901px) {
       .grid { display: flex; height: calc(100vh - 88px); height: calc(100dvh - 88px); min-height: 640px; }
       .colL, .colR { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
       .colL { flex: 0.6; min-width: 330px; } .colR { flex: 1; }
       .wx { flex: 1; overflow: hidden; }
-      .rowT { display: flex; gap: 12px; flex: 1; min-height: 0; }
-      /* The TTC card keeps a fixed share of the height, so the map and photo do not change size as arrivals load. */
-      .ttc { flex: 0 0 35%; min-height: 0; overflow: hidden; }
-      .sat { flex: 1.5; min-width: 0; min-height: 0; } .photo { flex: 1; min-width: 0; min-height: 0; }
+      .rowT { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+      .sat, .photo { flex: 1; min-width: 0; min-height: 0; }
+      .ttc { flex: none; min-height: 196px; }
+      .clock { display: none; }
+      .top .topclock { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; margin-left: 6px; }
       .w-day:nth-child(n+3) { display: none; }
+      .w-extra { display: none; } /* sunrise, sunset and air quality: upright and phone only, there is no room here */
       .clock .time { font-size: 58px; }
       .w-day { padding: 3px 2px; }
       .w-hours { margin-top: 10px; }
       .ttc > h2 { margin-bottom: 2px; }
     }
 
+    .topclock { display: none; }
+    .topclock b { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+    .topclock span { font-size: 14px; font-weight: 600; color: var(--muted); }
+    .phone .top .topclock { display: none; }
     .clock .time { font-size: 76px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
     .clock .time span { font-size: 26px; font-weight: 700; color: var(--muted); margin-left: 6px; letter-spacing: 0; }
     .clock .date { font-size: 19px; font-weight: 600; color: var(--muted); margin-top: 6px; }
@@ -152,6 +158,7 @@
 <body>
   <div class="top">
     <h1>Home</h1>
+    <div class="topclock"><b id="topTime"></b><span id="topDate"></span></div>
     <div class="grow"></div>
     <nav class="nav" id="nav"></nav>
     <div class="sync awake" id="awake"></div>
@@ -165,6 +172,12 @@
     </section>
 
     <section class="card wx" id="weather"><div class="empty">Loading weather…</div></section>
+
+    <section class="card ttc">
+      <h2>TTC <span class="stale" id="ttcTime"></span><span class="grow"></span><button class="where" id="ttcWhere"></button></h2>
+      <div id="ttcStops"><div class="empty">Finding the nearest stops…</div></div>
+      <div class="stop" id="ttcAlerts"></div>
+    </section>
 
     <section class="card bikes">
       <h2>Bike Share <span class="stale" id="bikeTime"></span><span class="grow"></span><button class="where" id="bikeWhere"></button></h2>
@@ -185,11 +198,6 @@
     </section>
     </div>
 
-    <section class="card ttc">
-      <h2>TTC <span class="stale" id="ttcTime"></span><span class="grow"></span><button class="where" id="ttcWhere"></button></h2>
-      <div id="ttcStops"><div class="empty">Finding the nearest stops…</div></div>
-      <div class="stop" id="ttcAlerts"></div>
-    </section>
    </div>
 
   </div>
@@ -246,6 +254,8 @@
       $('hm').textContent = (d.getHours() % 12 || 12) + ':' + pad(d.getMinutes());
       $('ampm').textContent = d.getHours() < 12 ? 'am' : 'pm';
       $('date').textContent = DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+      $('topTime').textContent = $('hm').textContent + ' ' + $('ampm').textContent; // landscape: the time sits in the top bar
+      $('topDate').textContent = $('date').textContent;
     }
     tick();
     setInterval(tick, 5000);
@@ -488,12 +498,16 @@
       PH.full = f; PH.fullFront = 0;
       if (PH.cur) paintPhoto(f, PH.cur.p, PH.cur.url);
     }
+    // A device that has shown photos before gets the card's place from the first moment, so the map does not
+    // start at full height and shrink when the photo list arrives.
+    function showPhotoCard() { $('photoCard').hidden = false; $('grid').classList.remove('nophoto'); }
+    if (I.cloud && I.recall('home.hasPhotos') === true) showPhotoCard();
     function loadPhotos() {
       if (!I.cloud || PH.list) return;
       unsealed('index.bin').then(function (buf) {
         PH.list = JSON.parse(new TextDecoder().decode(buf));
-        $('photoCard').hidden = false;
-        $('grid').classList.remove('nophoto');
+        I.keep('home.hasPhotos', true);
+        showPhotoCard();
         drawPhotoTabs(); buildPhotoOrder(); nextPhoto();
       }, function () { /* no photos on this copy of the pages, or not this device's key: the card stays away */ });
     }
